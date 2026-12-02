@@ -20,8 +20,10 @@ final class Downloader: NSObject, @unchecked Sendable {
     private let session: URLSession
 
     override init() {
+        // An ephemeral configuration has its own in-memory cookie jar. Do not assign
+        // `HTTPCookieStorage()`: a plain instance silently stores nothing, so the myQNX session
+        // is lost and downloads bounce to an http:// login page that ATS blocks.
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.httpCookieStorage = HTTPCookieStorage()
         configuration.httpCookieAcceptPolicy = .always
         configuration.timeoutIntervalForRequest = 60
         session = URLSession(configuration: configuration)
