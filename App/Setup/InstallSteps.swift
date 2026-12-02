@@ -1,0 +1,189 @@
+import AppKit
+import Foundation
+
+/// What each setup step actually does. Every step can be repeated safely.
+@MainActor
+struct InstallSteps {
+    let model: SetupModel
+
+    func install(_ kind: Requirement.Kind) async throws {
+        switch kind {
+        case .mac:
+            throw InstallError.needsManualStep("qMora needs an Apple Silicon Mac with macOS 26 or later.")
+        case .homebrew:
+            NSWorkspace.shared.open(URL(string: "https://brew.sh")!)
+            throw InstallError.needsManualStep("Install Homebrew from brew.sh, then press Check Again.")
+        case .containerRuntime: try await installContainerTool()
+        case .qemu: try await installQEMU()
+        case .license: try await activateLicense()
+        case .sdp: try await installSDP()
+        case .target: try await buildTarget()
+        }
+    }
+
+    // MARK: Steps
+
+    /// Downloads Apple's signed `container` installer and runs it with an administrator prompt.
+    private func installContainerTool() async throws {
+        let downloader = Downloader()
+        model.append("Looking up the latest release of Apple container on GitHub")
+        let url = try await downloader.containerInstallerURL()
+        let package = try await download(url, with: downloader)
+        model.append("macOS will ask for your administrator password to install it.")
+        try await model.run(Command("Installing \(package.lastPathComponent)", "/usr/bin/osascript", [
+            "-e", "do shell script \"/usr/sbin/installer -pkg \" & quoted form of \(appleScriptString(package.path)) & \" -target /\" with administrator privileges",
+        ]))
+    }
+
+    private func installQEMU() async throws {
+        guard let brew = Paths.brew else { throw InstallError.missingTool("Homebrew") }
+        try await model.run(Command("brew install qemu", brew, ["install", "qemu"],
+                                    environment: ["NONINTERACTIVE": "1", "HOMEBREW_NO_ENV_HINTS": "1"]))
+    }
+
+    /// Prepares the Linux container, downloads and installs the QNX Software Center inside it,
+    /// then activates the license with the user's myQNX account.
+    private func activateLicense() async throws {
+        let credentials = try requireCredentials()
+        try await prepareContainer()
+
+        if !FileManager.default.fileExists(atPath: Paths.softwareCenterCLI.path) {
+            let downloader = Downloader()
+            model.append("Signing in to myQNX as \(credentials.user)")
+            try await downloader.logIn(user: credentials.user, password: credentials.password)
+            let url = try await downloader.softwareCenterInstallerURL()
+            let installer = try await download(url, with: downloader)
+            try Paths.ensure(Paths.softwareCenter)
+            try await model.run(SDKContainer.exec("Installing the QNX Software Center", container: try container(), script: """
+                chmod +x \(Shell.quote(installer.path))
+                \(Shell.quote(installer.path)) force-override disable-auto-start agree-to-license-terms \(Shell.quote(Paths.softwareCenter.path))
+                """))
+        }
+
+        try await withCredentialsFile(credentials) { envFile in
+            try await model.run(SDKContainer.exec("Activating your QNX license", container: try container(), script: """
+                cd \(Shell.quote(Paths.softwareCenterCLI.deletingLastPathComponent().path))
+                ./qnxsoftwarecenter_clt -myqnx.user "$QNX_USER" -myqnx.password "$QNX_PASSWORD" \
+                  -syncLicenseKeys -addLicenseKey "$QNX_LICENSE_KEY" -listLicenseKeys
+                """, envFile: envFile))
+        }
+    }
+
+    /// Installs QNX SDP 8.0 with its Linux host tools into ~/qnx800, plus the QEMU target support.
+    private func installSDP() async throws {
+        let credentials = try requireCredentials()
+        try await prepareContainer()
+        let sdp = Shell.quote(Paths.sdp.path)
+        try await withCredentialsFile(credentials) { envFile in
+            let clt = "./qnxsoftwarecenter_clt -myqnx.user \"$QNX_USER\" -myqnx.password \"$QNX_PASSWORD\""
+            let folder = Shell.quote(Paths.softwareCenterCLI.deletingLastPathComponent().path)
+            try await model.run(SDKContainer.exec("Downloading the QNX package catalog", container: try container(), script: """
+                cd \(folder)
+                \(clt) -mirror
+                """, envFile: envFile))
+            try await model.run(SDKContainer.exec("Installing QNX SDP 8.0 (this takes a while)", container: try container(), script: """
+                cd \(folder)
+                \(clt) -cleanInstall -destination \(sdp) -installBaseline com.qnx.qnx800
+                """, envFile: envFile))
+            try await model.run(SDKContainer.exec("Adding QEMU target support", container: try container(), script: """
+                cd \(folder)
+                \(clt) -destination \(sdp) -installPackage com.qnx.qnx800.target.qemuvirt || \
+                  echo "QEMU target package not available; continuing with the SDP defaults."
+                """, envFile: envFile))
+        }
+        try await model.run(SDKContainer.exec("Checking the QNX compiler", container: try container(), script: """
+            source \(sdp)/qnxsdp-env.sh
+            qcc -V 2>&1 | head -5
+            """))
+    }
+
+    /// Builds a bootable QNX 8.0 image for QEMU on Apple Silicon with mkqnximage.
+    private func buildTarget() async throws {
+        try await prepareContainer()
+        let target = Shell.quote(Paths.defaultTarget.path)
+        try await model.run(SDKContainer.exec("Building a QNX 8.0 image for QEMU (aarch64le)", container: try container(), script: """
+            source \(Shell.quote(Paths.sdp.path))/qnxsdp-env.sh
+            rm -rf \(target)
+            mkdir -p \(target)
+            cd \(target)
+            mkqnximage --type=qemu --arch=aarch64le
+            ls -la output
+            """))
+    }
+
+    // MARK: Reset
+
+    func reset(_ scope: SetupModel.ResetScope) async throws {
+        if let container = Paths.container {
+            try await model.run(Command("Removing the QNX build container", "/bin/sh", ["-c", """
+                \(Shell.quote(container)) stop \(SDKContainer.name) >/dev/null 2>&1
+                \(Shell.quote(container)) rm \(SDKContainer.name) >/dev/null 2>&1
+                echo done
+                """]), allowFailure: true)
+        }
+        for url in [Paths.sdp, Paths.qnxDotDir, Paths.support] {
+            model.append("Deleting \(url.path)")
+            try? FileManager.default.removeItem(at: url)
+        }
+        guard scope == .everything else { return }
+        if let brew = Paths.brew, Paths.qemu != nil {
+            try await model.run(Command("brew uninstall qemu", brew, ["uninstall", "qemu"]), allowFailure: true)
+        }
+        if let container = Paths.container {
+            try await model.run(Command("Stopping container services", container, ["system", "stop"]), allowFailure: true)
+            model.append("macOS will ask for your administrator password to remove Apple container.")
+            try await model.run(Command("Uninstalling Apple container", "/usr/bin/osascript", [
+                "-e", "do shell script \"/usr/local/bin/uninstall-container.sh -d\" with administrator privileges",
+            ]), allowFailure: true)
+        }
+    }
+
+    // MARK: Helpers
+
+    private func container() throws -> String {
+        guard let path = Paths.container else { throw InstallError.missingTool("Apple container") }
+        return path
+    }
+
+    private func prepareContainer() async throws {
+        for command in SDKContainer.prepareCommands(container: try container()) {
+            try await model.run(command)
+        }
+    }
+
+    private func requireCredentials() throws -> Credentials {
+        guard let credentials = model.credentials, credentials.isComplete else {
+            throw InstallError.needsManualStep("Enter your myQNX account and license key first.")
+        }
+        return credentials
+    }
+
+    /// Hands the credentials to the container through a short-lived 0600 file.
+    private func withCredentialsFile(_ credentials: Credentials,
+                                     _ body: (URL) async throws -> Void) async throws {
+        let file = try credentials.writeEnvFile()
+        defer { try? FileManager.default.removeItem(at: file) }
+        try await body(file)
+    }
+
+    private func download(_ url: URL, with downloader: Downloader) async throws -> URL {
+        let existing = Paths.downloads.appending(path: url.lastPathComponent)
+        if FileManager.default.fileExists(atPath: existing.path) {
+            model.append("Already downloaded: \(url.lastPathComponent)")
+            return existing
+        }
+        model.append("Downloading \(url.lastPathComponent)")
+        model.setDownloadProgress(0)
+        defer { model.setDownloadProgress(nil) }
+        let model = self.model
+        let file = try await downloader.download(url, into: Paths.downloads) { fraction in
+            Task { @MainActor in model.setDownloadProgress(fraction) }
+        }
+        model.append("Saved to \(file.path)")
+        return file
+    }
+
+    private func appleScriptString(_ text: String) -> String {
+        "\"" + text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+    }
+}

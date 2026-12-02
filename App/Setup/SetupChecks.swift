@@ -1,0 +1,108 @@
+import Foundation
+
+/// One requirement for developing for QNX 8.0 on this Mac, in install order.
+struct Requirement: Identifiable, Sendable {
+    enum Status: Sendable, Equatable {
+        case checking
+        case ready(String)
+        case missing(String)
+    }
+
+    enum Kind: String, CaseIterable, Sendable {
+        case mac, homebrew, containerRuntime, qemu, license, sdp, target
+    }
+
+    let kind: Kind
+    var status: Status = .checking
+    var id: Kind { kind }
+
+    var isReady: Bool { if case .ready = status { true } else { false } }
+
+    var title: String {
+        switch kind {
+        case .mac: "Apple Silicon Mac"
+        case .homebrew: "Homebrew"
+        case .containerRuntime: "Linux container runtime"
+        case .qemu: "QEMU emulator"
+        case .license: "QNX license"
+        case .sdp: "QNX SDP 8.0"
+        case .target: "QNX 8.0 target image"
+        }
+    }
+
+    /// Why the step exists, in one line, for people new to QNX.
+    var purpose: String {
+        switch kind {
+        case .mac: "QNX targets run accelerated on Apple Silicon."
+        case .homebrew: "Installs QEMU."
+        case .containerRuntime: "Apple's container tool. QNX build tools only exist for Linux; they run in a lightweight Linux container."
+        case .qemu: "Runs QNX 8.0 on this Mac, no hardware needed."
+        case .license: "Downloads the QNX Software Center and activates your free QNX Everywhere license."
+        case .sdp: "Compilers, headers and libraries to build for QNX (several GB)."
+        case .target: "A bootable QNX 8.0 system image for QEMU."
+        }
+    }
+
+    /// Label of the button that fixes a missing requirement; nil when the app can't fix it.
+    var actionTitle: String? {
+        switch kind {
+        case .mac: nil
+        case .homebrew: "Get Homebrew"
+        case .license: "Activate"
+        case .target: "Build"
+        default: "Install"
+        }
+    }
+
+    var needsCredentials: Bool { kind == .license || kind == .sdp }
+
+    /// Detects whether the requirement is met. Never changes anything.
+    static func check(_ kind: Kind) async -> Status {
+        let fm = FileManager.default
+        switch kind {
+        case .mac:
+            #if arch(arm64)
+            let version = ProcessInfo.processInfo.operatingSystemVersion
+            return version.majorVersion >= 26
+                ? .ready("macOS \(version.majorVersion).\(version.minorVersion), Apple Silicon")
+                : .missing("macOS 26 or later is required")
+            #else
+            return .missing("Intel Macs are not supported yet")
+            #endif
+
+        case .homebrew:
+            guard let brew = Paths.brew else { return .missing("Not installed") }
+            let result = await Shell.run(brew, ["--version"])
+            return .ready(result.output.split(separator: "\n").first.map(String.init) ?? brew)
+
+        case .containerRuntime:
+            guard let container = Paths.container else { return .missing("Not installed") }
+            let result = await Shell.run(container, ["--version"])
+            return .ready(result.output.trimmingCharacters(in: .whitespacesAndNewlines))
+
+        case .qemu:
+            guard let qemu = Paths.qemu else { return .missing("Not installed") }
+            let result = await Shell.run(qemu, ["--version"])
+            return .ready(result.output.split(separator: "\n").first.map(String.init) ?? qemu)
+
+        case .license:
+            guard fm.fileExists(atPath: Paths.softwareCenterCLI.path) else {
+                return .missing("QNX Software Center not installed")
+            }
+            return fm.fileExists(atPath: Paths.licenseFile.path)
+                ? .ready("Activated in ~/.qnx") : .missing("Not activated on this Mac")
+
+        case .sdp:
+            let env = Paths.sdp.appending(path: "qnxsdp-env.sh")
+            let linuxHost = Paths.sdp.appending(path: "host/linux/x86_64")
+            guard fm.fileExists(atPath: env.path) else { return .missing("Not installed") }
+            return fm.fileExists(atPath: linuxHost.path)
+                ? .ready("~/qnx800 with Linux host tools") : .missing("Host tools missing in ~/qnx800")
+
+        case .target:
+            let output = Paths.defaultTarget.appending(path: "output")
+            let files = (try? fm.contentsOfDirectory(atPath: output.path)) ?? []
+            return files.isEmpty ? .missing("No target yet") : .ready("Default target (aarch64le)")
+        }
+    }
+}

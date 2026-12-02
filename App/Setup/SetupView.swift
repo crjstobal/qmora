@@ -1,0 +1,246 @@
+import SwiftUI
+
+struct SetupView: View {
+    @State private var model = SetupModel()
+    @State private var confirmReset: SetupModel.ResetScope?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    header
+                    if let failure = model.failure {
+                        Label(failure, systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                            .textSelection(.enabled)
+                    }
+                    VStack(spacing: 0) {
+                        ForEach(Array(model.requirements.enumerated()), id: \.element.id) { index, requirement in
+                            RequirementRow(step: index + 1, requirement: requirement, model: model)
+                            if index < model.requirements.count - 1 { Divider().padding(.leading, 56) }
+                        }
+                    }
+                    .background(.background.secondary, in: .rect(cornerRadius: 12))
+                }
+                .padding(32)
+                .frame(maxWidth: 760, alignment: .leading)
+                .frame(maxWidth: .infinity)
+            }
+
+            if !model.log.isEmpty {
+                Divider()
+                LogView(lines: model.log)
+                    .frame(height: 240)
+                    .transition(.move(edge: .bottom))
+            }
+        }
+        .animation(.smooth, value: model.log.isEmpty)
+        .navigationTitle("Setup")
+        .toolbar { toolbar }
+        .task {
+            await model.refresh()
+            // `open qMora.app --args -qmoraAutoInstall YES` resumes an unattended install.
+            if UserDefaults.standard.bool(forKey: "qmoraAutoInstall"), !model.allReady {
+                model.installAll()
+            }
+        }
+        .sheet(isPresented: $model.isAskingForCredentials) {
+            CredentialsSheet(initial: model.credentials,
+                             onSave: { model.saveCredentials($0) },
+                             onCancel: { model.dismissCredentials() })
+        }
+        .confirmationDialog(resetTitle, isPresented: Binding(get: { confirmReset != nil },
+                                                             set: { if !$0 { confirmReset = nil } }),
+                            presenting: confirmReset) { scope in
+            Button("Remove", role: .destructive) { model.reset(scope) }
+        } message: { scope in
+            Text(scope == .everything
+                 ? "Deletes ~/qnx800, ~/.qnx and qMora's data, the build container, QEMU and Apple container, and forgets your myQNX account."
+                 : "Deletes ~/qnx800, ~/.qnx, qMora's downloads and the build container. QEMU and Apple container stay.")
+        }
+    }
+
+    private var resetTitle: String {
+        confirmReset == .everything ? "Remove everything qMora installed?" : "Remove QNX from this Mac?"
+    }
+
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItemGroup {
+            Menu("Reset", systemImage: "trash") {
+                Button("Remove QNX Files…") { confirmReset = .qnx }
+                Button("Remove Everything…") { confirmReset = .everything }
+                Divider()
+                Button("myQNX Account…") { model.isAskingForCredentials = true }
+            }
+            .disabled(model.isBusy)
+
+            Button("Check Again", systemImage: "arrow.clockwise") {
+                Task { await model.refresh() }
+            }
+            .disabled(model.isBusy)
+
+            if model.installing != nil {
+                Button("Stop", systemImage: "stop.fill") { model.cancel() }
+            } else {
+                Button("Install All", systemImage: "arrow.down.circle") { model.installAll() }
+                    .disabled(model.isBusy || model.allReady)
+            }
+        }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("From a clean Mac to QNX 8.0")
+                .font(.largeTitle.bold())
+            Text(model.allReady ? "Everything is ready" : "\(model.readyCount) of \(model.requirements.count) ready")
+                .font(.title3)
+                .foregroundStyle(.secondary)
+                .contentTransition(.numericText())
+            ProgressView(value: Double(model.readyCount), total: Double(model.requirements.count))
+                .animation(.smooth, value: model.readyCount)
+        }
+    }
+}
+
+private struct RequirementRow: View {
+    let step: Int
+    let requirement: Requirement
+    let model: SetupModel
+
+    private var isInstalling: Bool { model.installing == requirement.kind }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 16) {
+            badge.frame(width: 24)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(requirement.title).font(.headline)
+                Text(requirement.purpose).font(.callout).foregroundStyle(.secondary)
+                if isInstalling, let progress = model.downloadProgress {
+                    ProgressView(value: progress)
+                        .frame(maxWidth: 320)
+                } else if let detail {
+                    Text(verbatim: detail)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(requirement.isReady ? Color.secondary : Color.orange)
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 12)
+            if !requirement.isReady, let action = requirement.actionTitle, !isInstalling {
+                Button(action) { model.install(requirement.kind) }
+                    .disabled(!model.canInstall(requirement.kind))
+            }
+        }
+        .padding(16)
+    }
+
+    private var detail: String? {
+        if isInstalling { return "Working…" }
+        switch requirement.status {
+        case .checking: return nil
+        case .ready(let text), .missing(let text): return text
+        }
+    }
+
+    @ViewBuilder private var badge: some View {
+        if isInstalling {
+            ProgressView().controlSize(.small)
+        } else {
+            switch requirement.status {
+            case .checking:
+                ProgressView().controlSize(.small)
+            case .ready:
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).font(.title3)
+            case .missing:
+                Text(verbatim: "\(step)")
+                    .font(.callout.bold().monospacedDigit())
+                    .frame(width: 22, height: 22)
+                    .overlay(Circle().strokeBorder(.secondary))
+            }
+        }
+    }
+}
+
+/// Live output of the commands setup runs.
+private struct LogView: View {
+    let lines: [SetupModel.LogLine]
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 1) {
+                    ForEach(lines) { line in
+                        Text(verbatim: line.text)
+                            .font(.system(size: 11, weight: line.style == .output ? .regular : .semibold,
+                                          design: .monospaced))
+                            .foregroundStyle(color(line.style))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .id(line.id)
+                    }
+                }
+                .padding(10)
+                .textSelection(.enabled)
+            }
+            .scrollIndicators(.never)
+            .background(Color(nsColor: .textBackgroundColor))
+            .onChange(of: lines.last?.id) { _, id in
+                if let id { proxy.scrollTo(id, anchor: .bottom) }
+            }
+        }
+    }
+
+    private func color(_ style: SetupModel.LogLine.Style) -> Color {
+        switch style {
+        case .step: .accentColor
+        case .output: .primary.opacity(0.8)
+        case .success: .green
+        case .failure: .red
+        }
+    }
+}
+
+/// Asks for the myQNX account once; stored in the keychain.
+private struct CredentialsSheet: View {
+    @State private var user: String
+    @State private var password: String
+    @State private var licenseKey: String
+    let onSave: (Credentials) -> Void
+    let onCancel: () -> Void
+
+    init(initial: Credentials?, onSave: @escaping (Credentials) -> Void, onCancel: @escaping () -> Void) {
+        _user = State(initialValue: initial?.user ?? "")
+        _password = State(initialValue: initial?.password ?? "")
+        _licenseKey = State(initialValue: initial?.licenseKey ?? "")
+        self.onSave = onSave
+        self.onCancel = onCancel
+    }
+
+    private var credentials: Credentials {
+        Credentials(user: user.trimmingCharacters(in: .whitespaces), password: password,
+                    licenseKey: licenseKey.trimmingCharacters(in: .whitespaces))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Your myQNX account").font(.title2.bold())
+            Text("qMora signs in to qnx.com to download the QNX Software Center and activate your free QNX Everywhere license. Get one at qnx.com/getqnx. Saved in your keychain only.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .frame(width: 380, alignment: .leading)
+            Form {
+                TextField("Email", text: $user).textContentType(.username)
+                SecureField("Password", text: $password).textContentType(.password)
+                TextField("License key", text: $licenseKey)
+            }
+            HStack {
+                Link("Get a free license", destination: URL(string: "https://www.qnx.com/products/everywhere/")!)
+                Spacer()
+                Button("Cancel", role: .cancel, action: onCancel)
+                Button("Save") { onSave(credentials) }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!credentials.isComplete)
+            }
+        }
+        .padding(24)
+    }
+}
