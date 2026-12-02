@@ -22,12 +22,10 @@ enum SDKContainer {
         let home = Paths.home.path
         let setupScript = """
             set -e
-            # The QNX Software Center keeps licenses in the passwd home (/root), not $HOME.
-            if [ ! -L /root/.qnx ]; then
-              mkdir -p \(Shell.quote(Paths.qnxDotDir.path))
-              rm -rf /root/.qnx
-              ln -s \(Shell.quote(Paths.qnxDotDir.path)) /root/.qnx
-            fi
+            # The QNX Software Center (Java) keeps licenses under the passwd home, not $HOME, and
+            # refuses a symlinked ~/.qnx. Make root's home the user's home folder.
+            rm -f /root/.qnx 2>/dev/null || true
+            sed -i -E "s#^(root:[^:]*:0:0:[^:]*:)[^:]*:#\\1\(home):#" /etc/passwd
             if [ -f \(marker) ]; then echo "Container already prepared."; exit 0; fi
             export DEBIAN_FRONTEND=noninteractive
             apt-get update
