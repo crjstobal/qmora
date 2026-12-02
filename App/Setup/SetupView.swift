@@ -230,7 +230,7 @@ private struct CredentialsSheet: View {
             Form {
                 TextField("Email", text: $user).textContentType(.username)
                 SecureField("Password", text: $password).textContentType(.password)
-                TextField("License key", text: $licenseKey)
+                TextField("License key (optional)", text: $licenseKey, prompt: Text("123456-12345678"))
             }
             HStack {
                 Link("Get a free license", destination: URL(string: "https://www.qnx.com/products/everywhere/")!)

@@ -22,6 +22,12 @@ enum SDKContainer {
         let home = Paths.home.path
         let setupScript = """
             set -e
+            # The QNX Software Center keeps licenses in the passwd home (/root), not $HOME.
+            if [ ! -L /root/.qnx ]; then
+              mkdir -p \(Shell.quote(Paths.qnxDotDir.path))
+              rm -rf /root/.qnx
+              ln -s \(Shell.quote(Paths.qnxDotDir.path)) /root/.qnx
+            fi
             if [ -f \(marker) ]; then echo "Container already prepared."; exit 0; fi
             export DEBIAN_FRONTEND=noninteractive
             apt-get update

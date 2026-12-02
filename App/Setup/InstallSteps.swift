@@ -61,10 +61,19 @@ struct InstallSteps {
         }
 
         try await withCredentialsFile(credentials) { envFile in
+            // A typed key can be wrong (QNX keys look like 123456-12345678; people drop the dash).
+            // If it fails, or none was given, activate the license deployed to the myQNX account.
             try await model.run(SDKContainer.exec("Activating your QNX license", container: try container(), script: """
                 cd \(Shell.quote(Paths.softwareCenterCLI.deletingLastPathComponent().path))
-                ./qnxsoftwarecenter_clt -myqnx.user "$QNX_USER" -myqnx.password "$QNX_PASSWORD" \
-                  -syncLicenseKeys -addLicenseKey "$QNX_LICENSE_KEY" -listLicenseKeys
+                clt() { ./qnxsoftwarecenter_clt -myqnx.user "$QNX_USER" -myqnx.password "$QNX_PASSWORD" "$@"; }
+                clt -syncLicenseKeys
+                if [ -n "$QNX_LICENSE_KEY" ] && clt -addLicenseKey "$QNX_LICENSE_KEY"; then
+                  echo "License key activated."
+                else
+                  echo "Activating the license deployed to your myQNX account instead."
+                  clt -activateAll
+                fi
+                clt -listLicenseKeys
                 """, envFile: envFile))
         }
     }

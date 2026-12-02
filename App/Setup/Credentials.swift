@@ -9,7 +9,8 @@ struct Credentials: Codable, Sendable, Equatable {
     var licenseKey: String
 
     var isComplete: Bool {
-        ![user, password, licenseKey].contains { $0.trimmingCharacters(in: .whitespaces).isEmpty }
+        // The license key is optional: without it qMora activates the license deployed to the account.
+        ![user, password].contains { $0.trimmingCharacters(in: .whitespaces).isEmpty }
     }
 
     private static let service = "com.servikaki.qmora"
