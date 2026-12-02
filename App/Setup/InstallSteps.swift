@@ -73,6 +73,12 @@ struct InstallSteps {
                   echo "Activating the license deployed to your myQNX account instead."
                   clt -activateAll
                 fi
+                if [ -z "$(ls -A \(Shell.quote(Paths.licenseFile.deletingLastPathComponent().path)) 2>/dev/null)" ]; then
+                  echo "No QNX license is deployed to this myQNX account yet."
+                  echo "Open the myQNX License Manager (https://www.qnx.com/account/dashboard/), deploy your"
+                  echo "QNX Everywhere license to yourself, wait until it shows as deployed, then press Activate again."
+                  exit 3
+                fi
                 clt -listLicenseKeys
                 """, envFile: envFile))
         }
