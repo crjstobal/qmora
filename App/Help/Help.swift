@@ -6,6 +6,7 @@ enum HelpTopic: String, Identifiable {
     case setup, targets, targetSize, emulation, realDevices, vitals, console, sshPort, testProgram
     case projects, templates, build, run, openIn
     case realtime, responseLatency, controlPriority, cpuLoad, threadTable, emulationTiming, experiment
+    case code, qnxAPIs
 
     var id: String { rawValue }
 
@@ -32,6 +33,8 @@ enum HelpTopic: String, Identifiable {
         case .threadTable: "Threads and priorities"
         case .emulationTiming: "Numbers under emulation"
         case .experiment: "The guided experiment"
+        case .code: "Reading and editing code"
+        case .qnxAPIs: "QNX calls in this file"
         }
     }
 
@@ -85,6 +88,29 @@ enum HelpTopic: String, Identifiable {
             Pi 4 or 5 with the QNX Quick Start image, works the same way over the network: \
             qMora connects with SSH, copies programs and runs them. Only Start and Stop are \
             different, because you power the board yourself.
+            """
+        case .code:
+            """
+            The code of the project selected in Projects, ready to read and change.
+
+            • **Save** with ⌘S; **Build & Run** (⌘R) saves, builds with `qcc` and runs on the \
+            project's target. The output appears below the code.
+            • Calls specific to QNX are **highlighted in teal** and explained on the right.
+            • For autocompletion and debugging, **Open in** hands the folder to any editor you \
+            have installed. It is a normal folder: changes made there show up here.
+            """
+        case .qnxAPIs:
+            """
+            Most of a QNX program is ordinary C and POSIX, exactly as on Linux. This panel lists \
+            only what is **different on QNX**, found in the open file:
+
+            • **Message passing**: processes talk by sending messages through the kernel, the \
+            heart of QNX's microkernel design.
+            • **Resource managers**: ordinary processes that serve a path like `/dev/...`. \
+            Drivers and file systems are built this way.
+            • **Threads and priorities**: how the real-time scheduler decides who runs.
+
+            Click an entry to jump to where it is used.
             """
         case .realtime:
             """

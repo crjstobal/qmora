@@ -56,6 +56,7 @@ struct RootView: View {
         case .targets: TargetsView()
         case .projects: ProjectsView()
         case .realtime: RealtimeView()
+        case .code: CodeView()
         default: ComingSoonView(area: area)
         }
     }
