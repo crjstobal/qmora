@@ -21,6 +21,7 @@ struct AIView: View {
             .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.never)
+        .edgeFade()
         .sectionTitle("AI Assistants", help: .aiAssistants)
         .onAppear { model.refresh() }
         .alert("qMora", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {

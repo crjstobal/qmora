@@ -31,6 +31,7 @@ struct RealtimeView: View {
                     Color.clear.frame(height: 1).id("bottom")
                 }
                 .scrollIndicators(.never)
+                .edgeFade()
                 .onChange(of: model.windows.count) {
                     // Debug: `-qmoraRealtimeScroll YES` keeps the bottom in view, for screenshots.
                     if UserDefaults.standard.bool(forKey: "qmoraRealtimeScroll") { proxy.scrollTo("bottom", anchor: .bottom) }

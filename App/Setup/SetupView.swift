@@ -26,6 +26,7 @@ struct SetupView: View {
                 .frame(maxWidth: 760, alignment: .leading)
                 .frame(maxWidth: .infinity)
             }
+            .edgeFade(bottom: false)
 
             if !model.log.isEmpty {
                 Divider()
