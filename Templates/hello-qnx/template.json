@@ -1,0 +1,8 @@
+{
+  "id": "hello-qnx",
+  "title": "Hello QNX",
+  "summary": "A first program that asks QNX about itself: CPUs, priorities and the clock.",
+  "concept": "Cross-compiling with qcc and the QNX system page",
+  "symbol": "hand.wave",
+  "binaries": ["hello"]
+}

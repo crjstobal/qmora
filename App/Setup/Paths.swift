@@ -15,6 +15,9 @@ enum Paths {
     static let ssh = support.appending(path: "ssh", directoryHint: .isDirectory)
     static let sshKey = ssh.appending(path: "id_ed25519")
 
+    /// The user's projects: visible, theirs, and safe to put under version control.
+    static let projects = home.appending(path: "Developer/qMora", directoryHint: .isDirectory)
+
     static let sdp = home.appending(path: "qnx800", directoryHint: .isDirectory)
     static let qnxDotDir = home.appending(path: ".qnx", directoryHint: .isDirectory)
     static let licenseFile = qnxDotDir.appending(path: "license/licenses")

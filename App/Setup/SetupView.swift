@@ -35,7 +35,7 @@ struct SetupView: View {
             }
         }
         .animation(.smooth, value: model.log.isEmpty)
-        .navigationTitle("Setup")
+        .sectionTitle("Setup", help: .setup)
         .toolbar { toolbar }
         .task {
             await model.refresh()

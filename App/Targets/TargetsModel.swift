@@ -3,7 +3,7 @@ import Foundation
 
 /// Live state of one target: what QEMU is doing, its console, and what QNX reports.
 @MainActor @Observable
-final class TargetRuntime {
+final class TargetRuntime: ConsoleSink {
     enum State: Equatable {
         case off, building, booting, ready, stopping
         case failed(String)
@@ -23,13 +23,6 @@ final class TargetRuntime {
         var isBusy: Bool { self == .building || isRunning }
     }
 
-    struct Line: Identifiable {
-        enum Style { case console, step, program, error }
-        let id: Int
-        let text: String
-        let style: Style
-    }
-
     struct Info: Equatable {
         var system = ""
         var processes = 0
@@ -45,15 +38,15 @@ final class TargetRuntime {
     var bootSeconds: Double?
     var info: Info?
     var isRunningTest = false
-    private(set) var console: [Line] = []
+    private(set) var console: [ConsoleLine] = []
     private var nextLineID = 0
 
     var qemuTask: Task<Void, Never>?
     var pollTask: Task<Void, Never>?
 
-    func append(_ text: String, _ style: Line.Style = .console) {
+    func append(_ text: String, _ style: ConsoleLine.Style = .console) {
         let clean = text.replacing(/\u{1B}\[[0-9;?]*[A-Za-z]/, with: "")
-        console.append(Line(id: nextLineID, text: clean, style: style))
+        console.append(ConsoleLine(id: nextLineID, text: clean, style: style))
         nextLineID += 1
         if console.count > 3000 { console.removeFirst(console.count - 3000) }
     }
@@ -120,10 +113,10 @@ final class TargetsModel {
 
     // MARK: Creating and deleting
 
-    func create(name: String, preset: TargetPreset) {
+    func create(name: String, cpus: Int, memoryMB: Int) {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         let config = TargetConfig(id: uniqueID(for: trimmed), name: trimmed.isEmpty ? "QNX" : trimmed,
-                                  cpus: preset.cpus, memoryMB: preset.memoryMB, sshPort: freePort())
+                                  cpus: cpus, memoryMB: memoryMB, sshPort: freePort())
         do { try config.save() } catch {
             message = "Could not create the target: \(error.localizedDescription)"
             return
@@ -131,6 +124,21 @@ final class TargetsModel {
         targets.append(config)
         selection = config.id
         build(config)
+    }
+
+    /// Changes name, cores or memory. Cores and memory are QEMU settings: no rebuild needed.
+    func update(_ target: TargetConfig, name: String, cpus: Int, memoryMB: Int) {
+        guard let index = targets.firstIndex(where: { $0.id == target.id }) else { return }
+        var config = targets[index]
+        config.name = name.isEmpty ? config.name : name
+        config.cpus = cpus
+        config.memoryMB = memoryMB
+        do {
+            try config.save()
+            targets[index] = config
+        } catch {
+            message = "Could not save the settings: \(error.localizedDescription)"
+        }
     }
 
     func delete(_ target: TargetConfig) {
@@ -175,7 +183,7 @@ final class TargetsModel {
             do {
                 try await ensureSSHKey(runtime)
                 let output = Shell.quote(target.output.path)
-                try await runInContainer(runtime, title: "Building a QNX 8.0 image for QEMU (aarch64le)", script: """
+                try await ContainerRunner.run(into: runtime, title: "Building a QNX 8.0 image for QEMU (aarch64le)", script: """
                     source \(Shell.quote(Paths.sdp.path))/qnxsdp-env.sh
                     cd \(Shell.quote(target.folder.path))
                     rm -rf \(output)
@@ -215,9 +223,7 @@ final class TargetsModel {
                 case .line(let line):
                     runtime.append(line)
                     if runtime.state == .booting, line.contains("Startup complete") {
-                        runtime.bootSeconds = Date().timeIntervalSince(started)
-                        runtime.state = .ready
-                        startPolling(target)
+                        waitForSSH(target, started: started)
                     }
                 case .exit(let status):
                     runtime.pollTask?.cancel()
@@ -243,6 +249,27 @@ final class TargetsModel {
         } else {
             runtime.qemuTask?.cancel()
             runtime.state = .off
+        }
+    }
+
+    /// QNX prints "Startup complete" a few seconds before sshd accepts connections. The target
+    /// only counts as running (and usable by Projects) once SSH answers.
+    private func waitForSSH(_ target: TargetConfig, started: Date) {
+        let runtime = runtime(target)
+        runtime.append("Waiting for SSH on port \(target.sshPort)…", .step)
+        Task {
+            for _ in 0..<60 {
+                guard runtime.state == .booting else { return }
+                if await Shell.run("/usr/bin/ssh", target.sshArguments("true")).succeeded {
+                    runtime.bootSeconds = Date().timeIntervalSince(started)
+                    runtime.state = .ready
+                    runtime.append("Ready: SSH answers on port \(target.sshPort).", .step)
+                    startPolling(target)
+                    return
+                }
+                try? await Task.sleep(for: .seconds(1))
+            }
+            if runtime.state == .booting { runtime.state = .failed("QNX booted but SSH does not answer.") }
         }
     }
 
@@ -285,7 +312,7 @@ final class TargetsModel {
             defer { runtime.isRunningTest = false }
             do {
                 try SampleProgram.write()
-                try await runInContainer(runtime, title: "Compiling hello.c with qcc for aarch64le", script: """
+                try await ContainerRunner.run(into: runtime, title: "Compiling hello.c with qcc for aarch64le", script: """
                     source \(Shell.quote(Paths.sdp.path))/qnxsdp-env.sh >/dev/null
                     cd \(Shell.quote(SampleProgram.folder.path))
                     qcc -Vgcc_ntoaarch64le -Wall -O2 -o \(SampleProgram.name) hello.c
@@ -340,27 +367,6 @@ final class TargetsModel {
         if !result.succeeded { throw InstallError.commandFailed("Creating the SSH key", result.status) }
     }
 
-    /// Makes sure the build container runs, then runs `script` in it, streaming to the console.
-    private func runInContainer(_ runtime: TargetRuntime, title: String, script: String) async throws {
-        guard let container = Paths.container else { throw InstallError.missingTool("Apple container") }
-        for command in SDKContainer.prepareCommands(container: container) {
-            let result = await Shell.run(command.executable, command.arguments)
-            if !result.succeeded {
-                runtime.append(result.output, .error)
-                throw InstallError.commandFailed(command.title, result.status)
-            }
-        }
-        runtime.append("$ \(title)", .step)
-        let command = SDKContainer.exec(title, container: container, script: script)
-        var status: Int32 = -1
-        for await event in Shell.stream(command.executable, command.arguments) {
-            switch event {
-            case .line(let line): runtime.append(line)
-            case .exit(let code): status = code
-            }
-        }
-        if status != 0 { throw InstallError.commandFailed(title, status) }
-    }
 
     nonisolated static func pid(of target: TargetConfig) -> pid_t? {
         guard let text = try? String(contentsOf: target.pidFile, encoding: .utf8),

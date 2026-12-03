@@ -13,7 +13,11 @@ targets:
   qMora:
     type: application
     platform: macOS
-    sources: [App]
+    sources:
+      - path: App
+      - path: Templates
+        type: folder
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.servikaki.qmora

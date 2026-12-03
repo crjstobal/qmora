@@ -54,6 +54,7 @@ struct RootView: View {
         switch area {
         case .setup: SetupView()
         case .targets: TargetsView()
+        case .projects: ProjectsView()
         default: ComingSoonView(area: area)
         }
     }

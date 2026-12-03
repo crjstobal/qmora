@@ -1,0 +1,8 @@
+{
+  "id": "resource-manager",
+  "title": "Resource Manager",
+  "summary": "Your own device, /dev/qmora, served by a normal process. cat and echo just work.",
+  "concept": "User-space drivers on the QNX microkernel",
+  "symbol": "externaldrive.connected.to.line.below",
+  "binaries": ["qmora_dev"]
+}

@@ -1,0 +1,8 @@
+{
+  "id": "message-passing",
+  "title": "Message Passing",
+  "summary": "Two processes talk the native QNX way: MsgSend, MsgReceive and MsgReply.",
+  "concept": "Synchronous messages and priority inheritance",
+  "symbol": "arrow.left.arrow.right",
+  "binaries": ["server", "client"]
+}
