@@ -12,6 +12,8 @@ enum Paths {
     static let targets = support.appending(path: "targets", directoryHint: .isDirectory)
     static let defaultTarget = targets.appending(path: "default", directoryHint: .isDirectory)
     static let secrets = support.appending(path: "tmp", directoryHint: .isDirectory)
+    static let ssh = support.appending(path: "ssh", directoryHint: .isDirectory)
+    static let sshKey = ssh.appending(path: "id_ed25519")
 
     static let sdp = home.appending(path: "qnx800", directoryHint: .isDirectory)
     static let qnxDotDir = home.appending(path: ".qnx", directoryHint: .isDirectory)

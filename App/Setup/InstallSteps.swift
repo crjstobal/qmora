@@ -100,10 +100,16 @@ struct InstallSteps {
                 cd \(folder)
                 \(clt) -cleanInstall -destination \(sdp) -installBaseline com.qnx.qnx800
                 """, envFile: envFile))
+            // The baseline lacks the virtio drivers a QEMU image needs to see its disk and network
+            // (mkqnximage warns "Host file 'sbin/devb-virtio' missing"). The group package pulls in
+            // devb, devc and startup support.
             try await model.run(SDKContainer.exec("Adding QEMU target support", container: try container(), script: """
                 cd \(folder)
-                \(clt) -destination \(sdp) -installPackage com.qnx.qnx800.target.qemuvirt || \
-                  echo "QEMU target package not available; continuing with the SDP defaults."
+                for package in com.qnx.qnx800.target.qemuvirt com.qnx.qnx800.target.driver.virtio \
+                               com.qnx.qnx800.target.net.devsvirtio; do
+                  \(clt) -destination \(sdp) -installPackage "$package"
+                done
+                ls \(sdp)/target/qnx/aarch64le/sbin/devb-virtio
                 """, envFile: envFile))
         }
         try await model.run(SDKContainer.exec("Checking the QNX compiler", container: try container(), script: """
@@ -115,13 +121,19 @@ struct InstallSteps {
     /// Builds a bootable QNX 8.0 image for QEMU on Apple Silicon with mkqnximage.
     private func buildTarget() async throws {
         try await prepareContainer()
+        // qMora's own SSH key, baked into the image so the app can log in as root without a password.
+        try Paths.ensure(Paths.ssh)
+        if !FileManager.default.fileExists(atPath: Paths.sshKey.path) {
+            try await model.run(Command("Creating qMora's SSH key", "/usr/bin/ssh-keygen",
+                                        ["-q", "-t", "ed25519", "-N", "", "-C", "qmora", "-f", Paths.sshKey.path]))
+        }
         let target = Shell.quote(Paths.defaultTarget.path)
         try await model.run(SDKContainer.exec("Building a QNX 8.0 image for QEMU (aarch64le)", container: try container(), script: """
             source \(Shell.quote(Paths.sdp.path))/qnxsdp-env.sh
             rm -rf \(target)
             mkdir -p \(target)
             cd \(target)
-            mkqnximage --type=qemu --arch=aarch64le
+            mkqnximage --type=qemu --arch=aarch64le --ssh-ident=\(Shell.quote(Paths.sshKey.path + ".pub"))
             ls -la output
             """))
     }

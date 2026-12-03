@@ -96,8 +96,10 @@ struct Requirement: Identifiable, Sendable {
             let env = Paths.sdp.appending(path: "qnxsdp-env.sh")
             let linuxHost = Paths.sdp.appending(path: "host/linux/x86_64")
             guard fm.fileExists(atPath: env.path) else { return .missing("Not installed") }
-            return fm.fileExists(atPath: linuxHost.path)
-                ? .ready("~/qnx800 with Linux host tools") : .missing("Host tools missing in ~/qnx800")
+            guard fm.fileExists(atPath: linuxHost.path) else { return .missing("Host tools missing in ~/qnx800") }
+            let virtio = Paths.sdp.appending(path: "target/qnx/aarch64le/sbin/devb-virtio")
+            return fm.fileExists(atPath: virtio.path)
+                ? .ready("~/qnx800 with Linux host tools") : .missing("QEMU drivers missing in ~/qnx800")
 
         case .target:
             let output = Paths.defaultTarget.appending(path: "output")
