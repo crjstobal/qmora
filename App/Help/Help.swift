@@ -109,7 +109,10 @@ enum HelpTopic: String, Identifiable {
             when it receives it. The difference is the response latency.
 
             • **Average** is what you get most of the time.
-            • **Worst** is what matters for safety: the deadline must hold every time.
+            • **99% within** is the bound that 99 of every 100 responses stay under: the usual way \
+            to judge a real-time system, because one rare hiccup does not move it.
+            • **Worst** is what matters for safety: the deadline must hold every time. Under \
+            emulation it also catches the odd pause of the emulator itself.
             • A response later than **1 ms** misses its deadline: the next reading is already due.
             """
         case .controlPriority:

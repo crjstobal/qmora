@@ -180,6 +180,8 @@ struct RealtimeView: View {
         return HStack(spacing: 12) {
             StatTile(title: "Average response", value: phase.map { Self.format($0.averageNS) } ?? "–",
                      symbol: "gauge.with.dots.needle.33percent", tint: .accentColor)
+            StatTile(title: "99% respond within", value: phase?.p99 ?? "–",
+                     symbol: "checkmark.seal", tint: (phase?.p99Late ?? false) ? .red : .green)
             StatTile(title: "Worst response", value: phase.map { Self.format($0.worstNS) } ?? "–",
                      symbol: "exclamationmark.arrow.triangle.2.circlepath",
                      tint: (phase?.worstNS ?? 0) > RealtimeModel.periodMS * 1_000_000 ? .red : .green)
@@ -187,11 +189,9 @@ struct RealtimeView: View {
                      value: phase.map { $0.count == 0 ? "–" : Self.percent($0) } ?? "–",
                      symbol: "clock.badge.exclamationmark",
                      tint: (phase?.missed ?? 0) > 0 ? .red : .green)
-            StatTile(title: "Sensor events / s", value: rate > 0 ? "\(Int(rate))" : "–",
-                     symbol: "dot.radiowaves.left.and.right", tint: .secondary)
         }
         .overlay(alignment: .topTrailing) {
-            Text("Since the last change")
+            Text(rate > 0 ? "Since the last change · \(Int(rate)) sensor events/s" : "Since the last change")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
                 .offset(y: -16)
@@ -272,7 +272,7 @@ struct RealtimeView: View {
                 AxisMarks(format: FloatingPointFormatStyle<Double>.Percent().precision(.fractionLength(0)))
             }
             .frame(height: 180)
-            Text("Since the last change. Red bars missed the 1 ms deadline.")
+            Text("Upper bound of each bar (µ = µs, m = ms), since the last change. Red bars missed the 1 ms deadline.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -281,7 +281,7 @@ struct RealtimeView: View {
         Card(title: "Results", help: .experiment) {
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 8) {
                 GridRow {
-                    Text("Priority"); Text("Load"); Text("Average"); Text("Worst"); Text("Missed")
+                    Text("Priority"); Text("Load"); Text("Average"); Text("99% within"); Text("Worst"); Text("Missed")
                 }
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
@@ -291,6 +291,8 @@ struct RealtimeView: View {
                         Text("\(phase.priority)").monospacedDigit()
                         Text(phase.load ? "On" : "Off")
                         Text(Self.format(phase.averageNS)).monospacedDigit()
+                        Text(phase.p99).monospacedDigit()
+                            .foregroundStyle(phase.p99Late ? .red : .green)
                         Text(Self.format(phase.worstNS)).monospacedDigit()
                             .foregroundStyle(phase.worstNS > RealtimeModel.periodMS * 1_000_000 ? .red : .primary)
                         Text(Self.percent(phase)).monospacedDigit()

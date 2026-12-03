@@ -48,6 +48,23 @@ final class RealtimeModel: ConsoleSink {
         var averageNS: Int { count > 0 ? Int(totalNS / Double(count)) : 0 }
         var missedFraction: Double { count > 0 ? Double(missed) / Double(count) : 0 }
 
+        /// The histogram bound that 99 % of responses stay under. Unlike the worst case, a
+        /// single hiccup of the emulator does not move it.
+        var p99: String {
+            guard count > 0 else { return "–" }
+            var seen = 0
+            for (index, value) in buckets.enumerated() {
+                seen += value
+                if Double(seen) >= Double(count) * 0.99 { return RealtimeModel.bucketBounds[index] }
+            }
+            return RealtimeModel.bucketBounds.last ?? "–"
+        }
+        var p99Late: Bool {
+            guard count > 0 else { return false }
+            let onTime = buckets.prefix(RealtimeModel.firstLateBucket).reduce(0, +)
+            return Double(onTime) < Double(count) * 0.99
+        }
+
         mutating func add(_ window: Window, minimumNS: Int) {
             guard window.count > 0 else { return }
             count += window.count
@@ -101,10 +118,12 @@ final class RealtimeModel: ConsoleSink {
     static let demoStepSeconds = 8.0
 
     /// Upper bounds of qmora-rt's histogram buckets, in microseconds (see qmora-rt.c).
-    nonisolated static let bucketTitles = ["<10 µs", "<20 µs", "<50 µs", "<100 µs", "<200 µs", "<500 µs",
-                               "<1 ms", "<2 ms", "<5 ms", "≥5 ms"]
+    nonisolated static let bucketTitles = ["10µ", "20µ", "50µ", "100µ", "200µ", "500µ", "1m", "2m", "5m", "5m+"]
+    /// The same bounds written out, for text.
+    nonisolated static let bucketBounds = ["10 µs", "20 µs", "50 µs", "100 µs", "200 µs", "500 µs",
+                                           "1 ms", "2 ms", "5 ms", "over 5 ms"]
     /// Bucket index where responses start missing the 1 ms deadline.
-    static let firstLateBucket = 7
+    nonisolated static let firstLateBucket = 7
     static let periodMS = 1
     static let priorityChoices = [(63, "63 · above the load"), (9, "9 · same as the load"), (8, "8 · below the load")]
     /// The load runs just below ordinary programs (10), so the shell and SSH stay usable

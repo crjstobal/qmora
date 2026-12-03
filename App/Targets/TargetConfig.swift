@@ -61,11 +61,14 @@ struct TargetConfig: Codable, Identifiable, Hashable, Sendable {
     /// QEMU command line. Runs the aarch64 image under emulation (TCG): Apple's hardware
     /// acceleration (hvf) only offers a GICv3 interrupt controller, and QNX's QEMU startup
     /// stops on it, so for now we emulate the GICv2 machine the image expects.
+    /// The disk is the raw image mkqnximage writes (`disk-qemu`), not its `.vmdk` wrapper:
+    /// QEMU appends a line to that 512-byte descriptor on every boot until the line pointing
+    /// at the data no longer fits, and the target stops booting after a few dozen starts.
     var qemuArguments: [String] {
         [
             "-machine", "virt,gic-version=2", "-cpu", "cortex-a57",
             "-smp", "\(cpus)", "-m", "\(memoryMB)M",
-            "-drive", "file=\(output.path)/disk-qemu.vmdk,if=none,id=drv0",
+            "-drive", "file=\(output.path)/disk-qemu,format=raw,if=none,id=drv0",
             "-device", "virtio-blk-device,drive=drv0",
             "-netdev", "user,id=net0,hostfwd=tcp:127.0.0.1:\(sshPort)-:22",
             "-device", "virtio-net-device,netdev=net0",
