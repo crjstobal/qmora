@@ -1,0 +1,135 @@
+diff --git a/target/arm/hvf/hvf.c b/target/arm/hvf/hvf.c
+index 4334ff8..1d5bbbb 100644
+--- a/target/arm/hvf/hvf.c
++++ b/target/arm/hvf/hvf.c
+@@ -1120,6 +1120,100 @@ static uint64_t hvf_get_reg(CPUState *cpu, int rt)
+     return val;
+ }
+ 
++/*
++ * A data abort on MMIO without a valid ISV gives no access size or register: the
++ * hardware reports it for loads and stores with base-register writeback and for register
++ * pairs. Decode those instructions and perform the access here. Some guests program
++ * devices this way; QNX's startup writes the GIC distributor with
++ * "str wN, [xM], #4". Returns false for anything else.
++ */
++static bool hvf_emulate_mmio_without_isv(CPUState *cpu, uint64_t ipa, uint64_t va,
++                                         AddressSpace *as)
++{
++    uint64_t pc = 0;
++    uint32_t insn = 0;
++    /* The access stays within one page, so IPA and VA differ by a constant. */
++    int64_t delta = (int64_t)(ipa - va);
++
++    hv_vcpu_get_reg(cpu->accel->fd, HV_REG_PC, &pc);
++    if (cpu_memory_rw_debug(cpu, pc, &insn, sizeof(insn), false)) {
++        return false;
++    }
++    insn = le32_to_cpu(insn);
++
++    /* LDR/STR (immediate, pre- or post-indexed), general-purpose registers. */
++    if ((insn & 0x3f200400) == 0x38000400) {
++        unsigned size = extract32(insn, 30, 2);
++        unsigned opc = extract32(insn, 22, 2);
++        int64_t imm = sextract32(insn, 12, 9);
++        bool pre = extract32(insn, 11, 1);
++        unsigned rn = extract32(insn, 5, 5);
++        unsigned rt = extract32(insn, 0, 5);
++        unsigned len = 1 << size;
++        uint64_t base, addr, val = 0;
++
++        if (rn == 31 || (size == 3 && opc >= 2)) {
++            return false;
++        }
++        base = hvf_get_reg(cpu, rn);
++        addr = pre ? base + imm : base;
++        if (opc == 0) {
++            val = hvf_get_reg(cpu, rt);
++            address_space_write(as, addr + delta, MEMTXATTRS_UNSPECIFIED, &val, len);
++        } else {
++            address_space_read(as, addr + delta, MEMTXATTRS_UNSPECIFIED, &val, len);
++            if (opc >= 2) {
++                val = sextract64(val, 0, len * 8);
++                if (opc == 3) {
++                    val &= 0xffffffffULL;
++                }
++            }
++            hvf_set_reg(cpu, rt, val);
++        }
++        hvf_set_reg(cpu, rn, base + imm);
++        return true;
++    }
++
++    /* LDP/STP (and LDPSW): post-indexed, signed offset, pre-indexed, no-allocate. */
++    if ((insn & 0x3e000000) == 0x28000000) {
++        unsigned opc = extract32(insn, 30, 2);
++        unsigned idx = extract32(insn, 23, 2);
++        bool load = extract32(insn, 22, 1);
++        unsigned rt2 = extract32(insn, 10, 5);
++        unsigned rn = extract32(insn, 5, 5);
++        unsigned rt = extract32(insn, 0, 5);
++        unsigned len = opc == 2 ? 8 : 4;
++        int64_t imm = sextract32(insn, 15, 7) * (int64_t)len;
++        uint64_t base, addr, v1 = 0, v2 = 0;
++
++        if (rn == 31 || opc == 3 || (opc == 1 && !load)) {
++            return false;
++        }
++        base = hvf_get_reg(cpu, rn);
++        addr = idx == 1 ? base : base + imm;
++        if (load) {
++            address_space_read(as, addr + delta, MEMTXATTRS_UNSPECIFIED, &v1, len);
++            address_space_read(as, addr + len + delta, MEMTXATTRS_UNSPECIFIED, &v2, len);
++            if (opc == 1) {
++                v1 = sextract64(v1, 0, 32);
++                v2 = sextract64(v2, 0, 32);
++            }
++            hvf_set_reg(cpu, rt, v1);
++            hvf_set_reg(cpu, rt2, v2);
++        } else {
++            v1 = hvf_get_reg(cpu, rt);
++            v2 = hvf_get_reg(cpu, rt2);
++            address_space_write(as, addr + delta, MEMTXATTRS_UNSPECIFIED, &v1, len);
++            address_space_write(as, addr + len + delta, MEMTXATTRS_UNSPECIFIED, &v2, len);
++        }
++        if (idx == 1 || idx == 3) {
++            hvf_set_reg(cpu, rn, base + imm);
++        }
++        return true;
++    }
++    return false;
++}
++
+ static void clamp_id_aa64mmfr0_parange_to_ipa_size(ARMISARegisters *isar)
+ {
+     uint32_t ipa_size = chosen_ipa_bit_size ?
+@@ -1237,7 +1331,13 @@ static bool hvf_arm_get_host_cpu_features(ARMHostCPUFeatures *ahcf)
+      * is not implemented yet.
+      */
+ 
+-    if (hvf_irqchip_in_kernel()) {
++    /*
++     * qMora: also advertise the GIC system register interface with QEMU's own GICv3
++     * (kernel-irqchip=off, gic-version=3), which emulates it. Guests such as QNX read this
++     * field to choose between the system register and the memory-mapped CPU interface,
++     * and a GICv3 has no memory-mapped one. Set QEMU_HVF_NO_GIC_SYSREG to turn it off.
++     */
++    if (hvf_irqchip_in_kernel() || !getenv("QEMU_HVF_NO_GIC_SYSREG")) {
+         /* Advertise the GIC system register interface */
+         FIELD_DP64_IDREG(&host_isar, ID_AA64PFR0, GIC, 1);
+     }
+@@ -2456,6 +2556,14 @@ static int hvf_handle_exception(CPUState *cpu, hv_vcpu_exit_exception_t *excp)
+          * TODO: ISV will be 0 for SIMD or SVE accesses.
+          * Inject the exception into the guest.
+          */
++        if (!isv) {
++            if (hvf_emulate_mmio_without_isv(cpu, ipa, excp->virtual_address, as)) {
++                advance_pc = true;
++                break;
++            }
++            error_report("hvf: MMIO access without ISV that cannot be emulated at 0x%llx",
++                         (unsigned long long)ipa);
++        }
+         assert(isv);
+ 
+         /*
