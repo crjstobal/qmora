@@ -73,7 +73,9 @@ struct CodeView: View {
             .help("Switch project")
             List(selection: Binding(get: { file }, set: { if let url = $0 { open(url) } })) {
                 ForEach(project.files, id: \.self) { url in
-                    Label(url.lastPathComponent, systemImage: symbol(for: url))
+                    Label(project.relativePath(url), systemImage: symbol(for: url))
+                        .lineLimit(1)
+                        .truncationMode(.head)
                         .tag(url)
                 }
             }
@@ -117,7 +119,7 @@ struct CodeView: View {
                 }
                 .keyboardShortcut("r")
                 .buttonStyle(.borderedProminent)
-                .disabled(project.targetID == nil)
+                .disabled(project.targetID == nil || !project.canRun)
                 .help(project.targetID == nil ? "Choose a target for this project in Projects" : "Save, build and run on the project's target (⌘R)")
             } else {
                 ProgressView().controlSize(.small)
@@ -176,7 +178,8 @@ struct CodeView: View {
     private func openFirstFile() {
         guard let project else { file = nil; return }
         if let file, project.files.contains(file) { return }
-        let preferred = project.files.first { ["c", "cpp"].contains($0.pathExtension) } ?? project.files.first
+        let preferred = project.files.first { ["c", "cpp"].contains($0.pathExtension) }
+            ?? project.files.first { $0.pathExtension == "md" } ?? project.files.first
         if let preferred { open(preferred) }
     }
 

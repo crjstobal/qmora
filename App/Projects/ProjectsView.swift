@@ -4,6 +4,7 @@ struct ProjectsView: View {
     @Environment(ProjectsModel.self) private var model
     @Environment(TargetsModel.self) private var targets
     @State private var isCreating = false
+    @State private var isBrowsing = false
     @State private var confirmTrash: Project?
 
     var body: some View {
@@ -16,6 +17,7 @@ struct ProjectsView: View {
                 } actions: {
                     Button("New Project") { isCreating = true }
                         .buttonStyle(.borderedProminent)
+                    Button("Browse QNX Samples") { isBrowsing = true }
                 }
             } else {
                 HStack(spacing: 0) {
@@ -28,11 +30,18 @@ struct ProjectsView: View {
         .sectionTitle("Projects", help: .projects)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
+                Button("QNX Samples", systemImage: "square.grid.2x2") { isBrowsing = true }
+                    .help("Browse and import QNX's official sample apps")
+            }
+            ToolbarItem(placement: .primaryAction) {
                 Button("New Project", systemImage: "plus") { isCreating = true }
             }
         }
         .onAppear { model.load() }
         .task { await debugLaunch() }
+        .sheet(isPresented: $isBrowsing) {
+            GallerySheet { isBrowsing = false }
+        }
         .sheet(isPresented: $isCreating) {
             NewProjectSheet(templates: model.templates, targets: targets.targets,
                             defaultTarget: targets.selection) { name, template, target in
@@ -89,6 +98,16 @@ struct ProjectsView: View {
                 model.selection = existing.id
             } else {
                 model.create(name: template.title, template: template, targetID: targets.targets.first?.id)
+            }
+        }
+        if defaults.bool(forKey: "qmoraGallery") { isBrowsing = true }
+        if let sampleID = defaults.string(forKey: "qmoraImportSample"),
+           let sample = model.catalog?.samples.first(where: { $0.id == sampleID }) {
+            if let existing = model.project(forSample: sample) {
+                model.selection = existing.id
+            } else {
+                model.importSample(sample, targetID: targets.targets.first?.id)
+                while model.importing[sample.id] != nil { try? await Task.sleep(for: .milliseconds(300)) }
             }
         }
         if defaults.bool(forKey: "qmoraRunProject"), let id = model.selection,
@@ -178,7 +197,20 @@ private struct ProjectDetail: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text(project.name).font(.largeTitle.bold())
-                if let template {
+                if project.isSample {
+                    Label("QNX sample", systemImage: "shippingbox")
+                        .font(.callout.weight(.medium))
+                        .padding(.horizontal, 10).padding(.vertical, 3)
+                        .background(Color.orange.opacity(0.14), in: .capsule)
+                        .foregroundStyle(.orange)
+                    if let source = project.sourceURL, let url = URL(string: source) {
+                        Link(destination: url) {
+                            Label(url.host?.contains("github") == true ? "GitHub" : "GitLab", systemImage: "arrow.up.right.square")
+                        }
+                        .font(.callout)
+                        .help(source)
+                    }
+                } else if let template {
                     Label(template.concept, systemImage: template.symbol)
                         .font(.callout.weight(.medium))
                         .padding(.horizontal, 10).padding(.vertical, 3)
@@ -205,7 +237,8 @@ private struct ProjectDetail: View {
                 HelpButton(.build)
                 Button("Build & Run", systemImage: "play.fill") { model.buildAndRun(project, targets: targets) }
                     .buttonStyle(.borderedProminent)
-                    .disabled(project.targetID == nil)
+                    .disabled(project.targetID == nil || !project.canRun)
+                    .help(project.canRun ? "Build, copy to the target and run" : "This sample builds here; run it on the hardware it was made for (see its README)")
                 HelpButton(.run)
             } else {
                 ProgressView().controlSize(.small)
@@ -274,7 +307,9 @@ private struct FileList: View {
                     Button {
                         NSWorkspace.shared.open(file)
                     } label: {
-                        Label(file.lastPathComponent, systemImage: symbol(for: file))
+                        Label(project.relativePath(file), systemImage: symbol(for: file))
+                            .lineLimit(1)
+                            .truncationMode(.head)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(.rect)
                     }

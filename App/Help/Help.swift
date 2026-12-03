@@ -6,7 +6,7 @@ enum HelpTopic: String, Identifiable {
     case setup, targets, targetSize, emulation, realDevices, vitals, console, sshPort, testProgram
     case projects, templates, build, run, openIn
     case realtime, responseLatency, controlPriority, cpuLoad, threadTable, emulationTiming, experiment
-    case code, qnxAPIs
+    case code, qnxAPIs, samples
 
     var id: String { rawValue }
 
@@ -35,6 +35,7 @@ enum HelpTopic: String, Identifiable {
         case .experiment: "The guided experiment"
         case .code: "Reading and editing code"
         case .qnxAPIs: "QNX calls in this file"
+        case .samples: "QNX's official samples"
         }
     }
 
@@ -88,6 +89,20 @@ enum HelpTopic: String, Identifiable {
             Pi 4 or 5 with the QNX Quick Start image, works the same way over the network: \
             qMora connects with SSH, copies programs and runs them. Only Start and Stop are \
             different, because you power the board yourself.
+            """
+        case .samples:
+            """
+            Sample apps published by QNX on gitlab.com/qnx and github.com/qnx. qMora keeps a list \
+            of them with a recipe for each; importing downloads the sample from its official \
+            repository, so you always get the latest version.
+
+            • **Runs here**: qMora builds it and runs it on your emulated target with one click.
+            • **Builds here**: it compiles on your Mac; running it needs the hardware or \
+            service it was made for (a Raspberry Pi, a camera, an API key...).
+            • **Follow the guide**: imported as is; its README explains what it needs. Many \
+            are for the Raspberry Pi, a camera or a display.
+
+            Each sample keeps its own license: check its repository.
             """
         case .code:
             """

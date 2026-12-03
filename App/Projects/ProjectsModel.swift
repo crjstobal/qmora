@@ -26,6 +26,9 @@ final class ProjectRuntime: ConsoleSink {
 @MainActor @Observable
 final class ProjectsModel {
     let templates = ProjectTemplate.all()
+    let catalog = SampleCatalog.load()
+    /// Samples being downloaded, by catalog ID, with what is happening.
+    private(set) var importing: [String: String] = [:]
     private(set) var projects: [Project] = []
     var selection: String?
     var message: String?
@@ -78,6 +81,72 @@ final class ProjectsModel {
         projects.append(project)
         projects.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         selection = project.id
+    }
+
+    // MARK: Importing samples
+
+    func project(forSample sample: Sample) -> Project? {
+        projects.first { $0.sample == sample.id }
+    }
+
+    /// Downloads a sample from its official repository into ~/Developer/qMora and adds it as
+    /// a project, with qMora's recipe (build commands, files to copy, run script).
+    func importSample(_ sample: Sample, targetID: String?) {
+        guard importing[sample.id] == nil else { return }
+        if let existing = project(forSample: sample) { selection = existing.id; return }
+        importing[sample.id] = "Downloading from \(sample.hostName)…"
+        Task {
+            defer { importing[sample.id] = nil }
+            let id = uniqueID(for: sample.id)
+            let destination = Paths.projects.appending(path: id, directoryHint: .isDirectory)
+            do {
+                try Paths.ensure(Paths.projects)
+                try await download(sample, to: destination)
+                var project = Project(id: id, name: sample.title, template: "sample", binaries: [],
+                                      targetID: targetID, sample: sample.id, sourceURL: sample.pageURL.absoluteString)
+                if let recipe = sample.recipe {
+                    project.buildScript = recipe.build
+                    project.uploads = recipe.files
+                    project.runInTerminal = recipe.terminal
+                    if let run = recipe.run {
+                        let folder = destination.appending(path: ".qmora", directoryHint: .isDirectory)
+                        try Paths.ensure(folder)
+                        let script = "#!/bin/sh\n# Written by qMora: runs \(sample.title) on the target.\ncd \"$(dirname \"$0\")\"\n\(run)\n"
+                        try Data(script.utf8).write(to: folder.appending(path: "run.sh"))
+                        project.runScriptPath = ".qmora/run.sh"
+                    }
+                }
+                try project.save()
+                projects.append(project)
+                projects.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+                selection = project.id
+            } catch {
+                try? FileManager.default.removeItem(at: destination)
+                message = "Could not import \(sample.title): \(error.localizedDescription)"
+            }
+        }
+    }
+
+    /// git clone when git is installed (no rate limits), the branch's tarball otherwise.
+    private func download(_ sample: Sample, to destination: URL) async throws {
+        let fm = FileManager.default
+        if await Shell.run("/usr/bin/xcode-select", ["-p"]).succeeded {
+            let clone = await Shell.run("/usr/bin/git", ["clone", "--depth", "1", "--branch", sample.source.branch,
+                                                         sample.pageURL.absoluteString + ".git", destination.path])
+            if clone.succeeded {
+                try? fm.removeItem(at: destination.appending(path: ".git"))
+                return
+            }
+            try? fm.removeItem(at: destination)
+        }
+        let (file, response) = try await URLSession.shared.download(from: sample.archiveURL)
+        if let http = response as? HTTPURLResponse, http.statusCode != 200 {
+            throw InstallError.needsManualStep("\(sample.hostName) answered \(http.statusCode). Try again in a minute.")
+        }
+        try Paths.ensure(destination)
+        let result = await Shell.run("/usr/bin/tar", ["-xzf", file.path, "-C", destination.path, "--strip-components", "1"])
+        try? fm.removeItem(at: file)
+        if !result.succeeded { throw InstallError.commandFailed("Unpacking \(sample.title)", result.status) }
     }
 
     func setTarget(_ project: Project, to targetID: String) {
@@ -147,6 +216,12 @@ final class ProjectsModel {
                 runtime.state = .running
                 try await waitUntilReady(target, targets: targets, console: runtime)
                 try await upload(project, to: target, console: runtime)
+                if project.runInTerminal == true {
+                    runtime.append("$ sh run.sh   (on \(target.name), in a Terminal window: it draws on the whole screen)", .step)
+                    openTerminal(running: "cd \(project.remoteFolder) && sh run.sh", on: target, title: project.name)
+                    runtime.lastResult = (true, "Running in Terminal")
+                    return
+                }
                 runtime.append("$ sh run.sh   (on \(target.name))", .step)
                 try await ContainerRunner.stream("/usr/bin/ssh",
                                                  target.sshArguments("cd \(project.remoteFolder) && sh run.sh"),
@@ -164,10 +239,11 @@ final class ProjectsModel {
     }
 
     private func compile(_ project: Project, into runtime: ProjectRuntime) async throws {
-        try await ContainerRunner.run(into: runtime, title: "make   (qcc for QNX 8.0, aarch64le)", script: """
+        try await ContainerRunner.run(into: runtime, title: project.buildScript == nil ? "make   (qcc for QNX 8.0, aarch64le)"
+                                    : "\(project.buildScript!.split(separator: "\n").first ?? "build")   (QNX 8.0, aarch64le)", script: """
             source \(Shell.quote(Paths.sdp.path))/qnxsdp-env.sh >/dev/null
             cd \(Shell.quote(project.folder.path))
-            make
+            \(project.buildScript ?? "make")
             """)
     }
 
@@ -190,15 +266,15 @@ final class ProjectsModel {
     }
 
     private func upload(_ project: Project, to target: TargetConfig, console: ProjectRuntime) async throws {
-        console.append("$ copying \(project.binaries.joined(separator: ", ")) and run.sh to \(target.name):~/\(project.remoteFolder)", .step)
+        let uploads = project.uploadList
+        console.append("$ copying \(uploads.map(\.remote).joined(separator: ", ")) and run.sh to \(target.name):~/\(project.remoteFolder)", .step)
         try await ContainerRunner.stream("/usr/bin/ssh", target.sshArguments("mkdir -p \(project.remoteFolder)"),
                                          title: "Creating the folder on the target", into: console)
-        let files = project.binaries.map { project.buildFolder.appending(path: $0) } + [project.runScript]
-        for file in files {
-            let remote = "\(project.remoteFolder)/\(file.lastPathComponent)"
+        for (file, name) in uploads + [(project.runScript, "run.sh")] {
+            let remote = "\(project.remoteFolder)/\(name)"
             try await ContainerRunner.stream("/usr/bin/ssh",
                                              target.sshArguments("cat > \(remote) && chmod +x \(remote)"),
-                                             title: "Copying \(file.lastPathComponent)", input: file, into: console)
+                                             title: "Copying \(name)", input: file, into: console)
         }
     }
 
@@ -217,6 +293,23 @@ final class ProjectsModel {
     func open(_ project: Project, in editor: ExternalEditor) {
         NSWorkspace.shared.open([project.folder], withApplicationAt: editor.url,
                                 configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    /// Opens Terminal with an interactive SSH session on the target running `command`.
+    func openTerminal(running command: String, on target: TargetConfig, title: String) {
+        let folder = Paths.support.appending(path: "terminal", directoryHint: .isDirectory)
+        let script = folder.appending(path: "run-\(target.id).command")
+        let ssh = (["/usr/bin/ssh", "-t"] + target.sshArguments(command, interactive: true)).map(Shell.quote).joined(separator: " ")
+        let text = "#!/bin/sh\nclear\necho 'qMora: \(title) on \(target.name). Press Ctrl-C to stop.'\n\(ssh)\n"
+        do {
+            try Paths.ensure(folder)
+            try Data(text.utf8).write(to: script)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
+            let terminal = URL(fileURLWithPath: "/System/Applications/Utilities/Terminal.app")
+            NSWorkspace.shared.open([script], withApplicationAt: terminal, configuration: NSWorkspace.OpenConfiguration())
+        } catch {
+            message = "Could not open Terminal: \(error.localizedDescription)"
+        }
     }
 
     func openTerminal(at project: Project) {
