@@ -227,6 +227,7 @@ final class TargetsModel {
                     }
                 case .exit(let status):
                     runtime.pollTask?.cancel()
+                    PhoneLink.shared.targetStopped(target)
                     runtime.info = nil
                     try? FileManager.default.removeItem(at: target.pidFile)
                     if runtime.state == .stopping || status == 0 {
@@ -265,6 +266,7 @@ final class TargetsModel {
                     runtime.state = .ready
                     runtime.append("Ready: SSH answers on port \(target.sshPort).", .step)
                     startPolling(target)
+                    PhoneLink.shared.targetReady(target, runtime: runtime)
                     return
                 }
                 try? await Task.sleep(for: .seconds(1))

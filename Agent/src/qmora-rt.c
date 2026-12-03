@@ -30,12 +30,14 @@
  * Output, one line per window, read by qMora over SSH (times in nanoseconds):
  *   I cpus=2 prio=63 sensor_prio=200 reporter_prio=12 period_us=1000 tick_ns=1000000 pid=1234
  *   S n=430 min=12000 avg=40000 max=90000 miss=0 b=0,3,...
+ * The same summary goes to /dev/shmem/qmora-rt.status for qmora-status (the phone app).
  * miss counts responses later than one period; b is a histogram with bucket bounds of
  * 10, 20, 50, 100, 200, 500, 1000, 2000 and 5000 us, the last bucket open.
  *
  * Usage: qmora-rt [-p priority] [-i period_us] [-w window_ms]
  */
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <pthread.h>
 #include <sched.h>
@@ -54,6 +56,14 @@
 #define PULSE_TIMER  (_PULSE_CODE_MINAVAIL + 3)
 #define SENSOR_PRIORITY   200
 #define REPORTER_PRIORITY 12
+
+/* The latest summary also goes to shared memory, where qmora-status serves it to the phone. */
+static void publish(const char *text) {
+    int fd = open("/dev/shmem/qmora-rt.status", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd == -1) return;
+    (void)!write(fd, text, strlen(text));
+    close(fd);
+}
 
 static const long bucket_us[] = { 10, 20, 50, 100, 200, 500, 1000, 2000, 5000 };
 #define BUCKETS (sizeof bucket_us / sizeof bucket_us[0] + 1)
@@ -195,6 +205,11 @@ int main(int argc, char **argv) {
                    (long long)(n ? min : 0), (long long)(n ? sum / n : 0), (long long)max, miss);
             for (size_t b = 0; b < BUCKETS; b++) printf(b ? ",%ld" : "%ld", buckets[b]);
             printf("\n");
+            char summary[160];
+            snprintf(summary, sizeof summary, "prio=%d n=%ld min=%lld avg=%lld max=%lld miss=%ld\n",
+                     control_priority, n, (long long)(n ? min : 0), (long long)(n ? sum / n : 0),
+                     (long long)max, miss);
+            publish(summary);
             /* If SSH went away, stdout is gone: stop instead of running forever. */
             if (fflush(stdout) == EOF) return 0;
             n = miss = 0; min = INT64_MAX; max = sum = 0;

@@ -4,7 +4,7 @@ import Foundation
 /// Resilience demo. Built once with qcc in the container, then copied to ~/qmora/bin on a target.
 @MainActor
 enum AgentPrograms {
-    static let all = ["qmora-rt", "qmora-load", "qmora-sensor", "qmora-reader", "qmora-guard"]
+    static let all = ["qmora-rt", "qmora-load", "qmora-sensor", "qmora-reader", "qmora-guard", "qmora-status"]
     static var binaries: URL { Paths.agent.appending(path: "aarch64le", directoryHint: .isDirectory) }
     /// Where they live on the target (root's home is /data/home/root on QNX's QEMU images).
     static let remoteFolder = "qmora/bin"

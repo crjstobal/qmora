@@ -3,6 +3,7 @@ options:
   bundleIdPrefix: com.servikaki
   deploymentTarget:
     macOS: "26.0"
+    iOS: "26.0"
 settings:
   base:
     SWIFT_VERSION: "6.0"
@@ -46,6 +47,30 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: qMora
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.developer-tools
+        MARKETING_VERSION: "0.1"
+        CURRENT_PROJECT_VERSION: "1"
+  qMoraPhone:
+    # qMora for iPhone: read-only, talks to qmora-status on the target (Phone/).
+    type: application
+    platform: iOS
+    sources:
+      - path: Phone
+      - App/AppIcon.icon
+    info:
+      path: Phone/Info.plist
+      properties:
+        UILaunchScreen: {}
+        NSLocalNetworkUsageDescription: qMora looks for QNX targets on your network and reads their status.
+        NSBonjourServices: [_qmora._tcp]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.servikaki.qmora
+        PRODUCT_NAME: qMora
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: qMora
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1,2"
         MARKETING_VERSION: "0.1"
         CURRENT_PROJECT_VERSION: "1"
   qmora-mcp:

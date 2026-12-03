@@ -11,6 +11,10 @@ struct TargetConfig: Codable, Identifiable, Hashable, Sendable {
     /// Port on 127.0.0.1 forwarded to the target's SSH server.
     var sshPort: Int
 
+    /// Port on every network interface of the Mac forwarded to the target's status server
+    /// (qmora-status, port 8790 inside QNX), which qMora for iPhone reads. 8790 for the first target.
+    var statusPort: Int { 8790 + sshPort - 2222 }
+
     var folder: URL { Paths.targets.appending(path: id, directoryHint: .isDirectory) }
     var output: URL { folder.appending(path: "output", directoryHint: .isDirectory) }
     var settingsFile: URL { folder.appending(path: "target.json") }
@@ -70,7 +74,7 @@ struct TargetConfig: Codable, Identifiable, Hashable, Sendable {
             "-smp", "\(cpus)", "-m", "\(memoryMB)M",
             "-drive", "file=\(output.path)/disk-qemu,format=raw,if=none,id=drv0",
             "-device", "virtio-blk-device,drive=drv0",
-            "-netdev", "user,id=net0,hostfwd=tcp:127.0.0.1:\(sshPort)-:22",
+            "-netdev", "user,id=net0,hostfwd=tcp:127.0.0.1:\(sshPort)-:22,hostfwd=tcp::\(statusPort)-:8790",
             "-device", "virtio-net-device,netdev=net0",
             "-object", "rng-random,filename=/dev/urandom,id=rng0",
             "-device", "virtio-rng-device,rng=rng0",

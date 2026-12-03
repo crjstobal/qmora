@@ -9,6 +9,7 @@ enum HelpTopic: String, Identifiable {
     case code, qnxAPIs, samples
     case aiAssistants, mcp, docsIndex, skill
     case resilience, crash, ham, microkernel
+    case iPhone
 
     var id: String { rawValue }
 
@@ -46,6 +47,7 @@ enum HelpTopic: String, Identifiable {
         case .crash: "Crashing the driver"
         case .ham: "The High Availability Manager"
         case .microkernel: "Why the rest keeps running"
+        case .iPhone: "qMora for iPhone"
         }
     }
 
@@ -330,6 +332,16 @@ enum HelpTopic: String, Identifiable {
             The target's serial console: what QNX prints while it boots, plus qMora's own steps \
             (in blue) and the output of your programs (in green). It is read-only; use Open \
             Terminal to type commands.
+            """
+        case .iPhone:
+            """
+            qMora starts a small read-only status server on the target (`qmora-status`, port \
+            8790 inside QNX) and announces it on your Wi-Fi. qMora for iPhone finds it on its \
+            own and shows the target live: CPU load, every thread with its priority, and the \
+            Real-time and Resilience demos while they run. On a real board (a Raspberry Pi in a \
+            robot), copy `qmora-status` to it, start it, and type its address in the phone: the \
+            phone talks to QNX directly, no Mac needed. The server only reads, and runs at \
+            priority 10, below any control loop.
             """
         case .sshPort:
             """

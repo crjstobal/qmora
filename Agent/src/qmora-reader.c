@@ -18,6 +18,14 @@
 
 #define DEVICE "/dev/qmora-sensor"
 
+/* The latest state also goes to shared memory, where qmora-status serves it to the phone. */
+static void publish(const char *text) {
+    int fd = open("/dev/shmem/qmora-reader.status", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd == -1) return;
+    (void)!write(fd, text, strlen(text));
+    close(fd);
+}
+
 static double now_ms(void) {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
@@ -48,7 +56,8 @@ int main(int argc, char **argv) {
     double start = now_ms(), last_report = start, down_since = 0;
     int ok = 0, failed = 0, failed_while_down = 0, pid = 0;
     double value = 0;
-    int down = 0;
+    int down = 0, outages = 0;
+    double last_down_ms = -1;
 
     for (;;) {
         int sensor_pid = 0;
@@ -59,6 +68,7 @@ int main(int argc, char **argv) {
             ok++;
             if (down) {
                 printf("U t_ms=%.0f down_ms=%.0f failed=%d pid=%d\n", t - start, t - down_since, failed_while_down, sensor_pid);
+                last_down_ms = t - down_since;
                 down = 0;
             }
             pid = sensor_pid;
@@ -68,6 +78,7 @@ int main(int argc, char **argv) {
             if (!down) {
                 down = 1;
                 down_since = t;
+                outages++;
                 failed_while_down = 0;
                 printf("D t_ms=%.0f error=%s\n", t - start, strerror(error));
             }
@@ -75,6 +86,10 @@ int main(int argc, char **argv) {
         }
         if (t - last_report >= 250) {
             printf("H ok=%d err=%d pid=%d value=%.2f\n", ok, failed, down ? 0 : pid, value);
+            char state[160];
+            snprintf(state, sizeof state, "up=%d ok=%d err=%d pid=%d value=%.2f outages=%d last_down_ms=%.0f\n",
+                     !down, ok, failed, down ? 0 : pid, value, outages, last_down_ms);
+            publish(state);
             ok = failed = 0;
             last_report = t;
         }

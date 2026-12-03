@@ -223,6 +223,11 @@ private struct TargetDetail: View {
                 HelpButton(.targetSize)
                 Text(verbatim: "· ssh localhost:\(target.sshPort)")
                 HelpButton(.sshPort)
+                if runtime.state == .ready {
+                    Text(verbatim: "· iPhone \(PhoneLink.address(for: target))")
+                        .textSelection(.enabled)
+                    HelpButton(.iPhone)
+                }
             }
             .font(.callout)
             .foregroundStyle(.secondary)
