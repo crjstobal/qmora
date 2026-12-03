@@ -4,14 +4,17 @@ import Foundation
 /// status server (qmora-status) to it, starts it, and announces the target on the local network
 /// with Bonjour (`_qmora._tcp`). QEMU forwards the target's port 8790 to `statusPort` on the
 /// Mac, so the phone talks to the server inside QNX, not to qMora.
-@MainActor
+@MainActor @Observable
 final class PhoneLink {
     static let shared = PhoneLink()
     static let serviceType = "_qmora._tcp."
 
-    private var services: [String: NetService] = [:]
+    @ObservationIgnored private var services: [String: NetService] = [:]
+    /// Targets announced on the network right now, by id.
+    private(set) var published: Set<String> = []
 
     func targetReady(_ target: TargetConfig, runtime: TargetRuntime) {
+        guard TargetConfig.sharesWithPhone else { return }
         Task {
             do {
                 try await AgentPrograms.build(into: runtime)
@@ -29,9 +32,10 @@ final class PhoneLink {
 
     func targetStopped(_ target: TargetConfig) {
         services.removeValue(forKey: target.id)?.stop()
+        published.remove(target.id)
     }
 
-    func isPublished(_ target: TargetConfig) -> Bool { services[target.id] != nil }
+    func isPublished(_ target: TargetConfig) -> Bool { published.contains(target.id) }
 
     private func publish(_ target: TargetConfig) {
         services[target.id]?.stop()
@@ -43,6 +47,7 @@ final class PhoneLink {
         ]))
         service.publish()
         services[target.id] = service
+        published.insert(target.id)
     }
 
     /// The Mac's address on the local network and the target's status port, for typing it in.

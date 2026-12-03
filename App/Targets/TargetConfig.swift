@@ -15,6 +15,10 @@ struct TargetConfig: Codable, Identifiable, Hashable, Sendable {
     /// (qmora-status, port 8790 inside QNX), which qMora for iPhone reads. 8790 for the first target.
     var statusPort: Int { 8790 + sshPort - 2222 }
 
+    /// Preferences → "Let qMora for iPhone see running targets" (on unless turned off). Off, the
+    /// status port is only reachable from this Mac.
+    static var sharesWithPhone: Bool { UserDefaults.standard.object(forKey: "shareWithIPhone") as? Bool ?? true }
+
     var folder: URL { Paths.targets.appending(path: id, directoryHint: .isDirectory) }
     var output: URL { folder.appending(path: "output", directoryHint: .isDirectory) }
     var settingsFile: URL { folder.appending(path: "target.json") }
@@ -74,7 +78,7 @@ struct TargetConfig: Codable, Identifiable, Hashable, Sendable {
             "-smp", "\(cpus)", "-m", "\(memoryMB)M",
             "-drive", "file=\(output.path)/disk-qemu,format=raw,if=none,id=drv0",
             "-device", "virtio-blk-device,drive=drv0",
-            "-netdev", "user,id=net0,hostfwd=tcp:127.0.0.1:\(sshPort)-:22,hostfwd=tcp::\(statusPort)-:8790",
+            "-netdev", "user,id=net0,hostfwd=tcp:127.0.0.1:\(sshPort)-:22,hostfwd=tcp:\(Self.sharesWithPhone ? "" : "127.0.0.1"):\(statusPort)-:8790",
             "-device", "virtio-net-device,netdev=net0",
             "-object", "rng-random,filename=/dev/urandom,id=rng0",
             "-device", "virtio-rng-device,rng=rng0",

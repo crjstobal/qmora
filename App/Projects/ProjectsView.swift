@@ -155,6 +155,7 @@ private struct ProjectDetail: View {
     let project: Project
     let runtime: ProjectRuntime
     let onTrash: () -> Void
+    @AppStorage("projectsOutputHeight") private var outputHeight = 170.0
 
     private var template: ProjectTemplate? { model.template(for: project) }
 
@@ -179,8 +180,8 @@ private struct ProjectDetail: View {
                 }
                 .scrollIndicators(.never)
             }
-            .frame(minHeight: 180)
-            Divider()
+            .frame(minHeight: 120, maxHeight: .infinity)
+            ResizeHandle(height: $outputHeight)
             HStack(spacing: 6) {
                 Text("Output").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 Spacer()
@@ -193,7 +194,7 @@ private struct ProjectDetail: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             ConsoleView(lines: runtime.console, placeholder: "Build & Run shows the compiler and your program's output here.")
-                .frame(minHeight: 200, idealHeight: 260)
+                .frame(height: outputHeight)
         }
     }
 
@@ -307,18 +308,22 @@ private struct FileList: View {
     var body: some View {
         List {
             Section("Files") {
-                ForEach(project.files, id: \.self) { file in
-                    Button {
-                        NSWorkspace.shared.open(file)
-                    } label: {
-                        Label(project.relativePath(file), systemImage: symbol(for: file))
-                            .lineLimit(1)
-                            .truncationMode(.head)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(.rect)
+                OutlineGroup(FileNode.tree(project.files, in: project), children: \.children) { node in
+                    if let file = node.url {
+                        Button {
+                            NSWorkspace.shared.open(file)
+                        } label: {
+                            Label(node.name, systemImage: symbol(for: file))
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Open \(node.id) in its default app")
+                    } else {
+                        Label(node.name, systemImage: "folder")
                     }
-                    .buttonStyle(.plain)
-                    .help("Open \(file.lastPathComponent) in its default app")
                 }
             }
         }

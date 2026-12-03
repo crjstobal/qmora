@@ -9,6 +9,8 @@ struct CodeEditor: NSViewRepresentable {
     let language: Language
     /// Set to a line number to scroll there and select it; the editor sets it back to nil.
     @Binding var jumpToLine: Int?
+    /// From Preferences; passing it makes SwiftUI update the editor when it changes.
+    var fontSize: Double = 13
 
     enum Language {
         case c, shell, makefile, plain
@@ -60,6 +62,11 @@ struct CodeEditor: NSViewRepresentable {
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         let textView = scrollView.documentView as! NSTextView
         context.coordinator.parent = self
+        if textView.font?.pointSize != Coordinator.fontSize {
+            textView.font = Coordinator.font
+            context.coordinator.highlight(textView)
+            scrollView.verticalRulerView?.needsDisplay = true
+        }
         if textView.string != text {
             textView.string = text
             context.coordinator.highlight(textView)
@@ -76,8 +83,13 @@ struct CodeEditor: NSViewRepresentable {
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: CodeEditor
 
-        static let font = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
-        static let boldFont = NSFont.monospacedSystemFont(ofSize: 13, weight: .semibold)
+        /// Size chosen in Preferences (13 by default).
+        static var fontSize: CGFloat {
+            let size = UserDefaults.standard.double(forKey: Preferences.editorFontSizeKey)
+            return size >= 9 ? size : 13
+        }
+        static var font: NSFont { .monospacedSystemFont(ofSize: fontSize, weight: .regular) }
+        static var boldFont: NSFont { .monospacedSystemFont(ofSize: fontSize, weight: .semibold) }
 
         private static let cKeywords = try! NSRegularExpression(pattern: "\\b(if|else|for|while|do|return|switch|case|break|continue|default|goto|struct|union|enum|typedef|static|const|volatile|extern|sizeof|inline|void|int|char|long|short|unsigned|signed|float|double|bool|size_t|ssize_t|uint64_t|int64_t|uint32_t|int32_t|uint8_t|pid_t|NULL|true|false)\\b")
         private static let shellKeywords = try! NSRegularExpression(pattern: "\\b(if|then|else|elif|fi|for|in|do|done|while|case|esac|echo|exit|export|local|sleep|kill|wait|cd)\\b")

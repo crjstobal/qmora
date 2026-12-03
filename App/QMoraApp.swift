@@ -24,15 +24,36 @@ struct QMoraApp: App {
                 .onOpenURL { handle($0) }
         }
         .defaultSize(width: 1200, height: 780)
+
+        Settings {
+            PreferencesView()
+        }
+    }
+
+    init() {
+        Task { @MainActor in Preferences.applyAppearance() }
     }
 
     /// qmora://start-target?id=<target>: qmora-mcp asks the app to boot a target, because the
     /// app owns QEMU (it shows the console and stops it on quit).
     private func handle(_ url: URL) {
+        #if DEBUG
+        // qmora://open?area=code (or a tab: iphone, resilience…): switch section without a
+        // relaunch, for screenshots. qmora://appearance re-reads the saved theme.
+        if url.host == "open", let area = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first?.value {
+            NotificationCenter.default.post(name: .qmoraOpenArea, object: area)
+            return
+        }
+        if url.host == "appearance" { Preferences.applyAppearance(); return }
+        #endif
         guard url.scheme == "qmora", url.host == "start-target",
               let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "id" })?.value
         else { return }
         if targets.targets.isEmpty { targets.load() }
         if let target = targets.targets.first(where: { $0.id == id }) { targets.start(target) }
     }
+}
+
+extension Notification.Name {
+    static let qmoraOpenArea = Notification.Name("qmoraOpenArea")
 }

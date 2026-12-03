@@ -14,19 +14,22 @@ struct CodeView: View {
 
     private var project: Project? { projects.projects.first { $0.id == projects.selection } }
     private var isDirty: Bool { text != savedText }
+    @AppStorage("codeOutputHeight") private var outputHeight = 160.0
+    /// Read here so the editor redraws when the size changes in Preferences.
+    @AppStorage(Preferences.editorFontSizeKey) private var editorFontSize = 13.0
 
     var body: some View {
         Group {
             if let project {
                 HStack(spacing: 0) {
                     fileColumn(project)
-                        .frame(width: 190)
+                        .frame(width: 220)
                     Divider()
                     VStack(spacing: 0) {
                         editorBar(project)
                         Divider()
                         if let file {
-                            CodeEditor(text: $text, language: .init(file: file), jumpToLine: $jumpToLine)
+                            CodeEditor(text: $text, language: .init(file: file), jumpToLine: $jumpToLine, fontSize: editorFontSize)
                         } else {
                             ContentUnavailableView("Choose a file", systemImage: "doc.text")
                         }
@@ -66,21 +69,28 @@ struct CodeView: View {
                 }
             } label: {
                 Label(project.name, systemImage: projects.template(for: project)?.symbol ?? "hammer")
+                    .lineLimit(1)
+                    .truncationMode(.tail)
             }
             .menuStyle(.borderlessButton)
-            .fixedSize()
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
             .help("Switch project")
-            List(selection: Binding(get: { file }, set: { if let url = $0 { open(url) } })) {
-                ForEach(project.files, id: \.self) { url in
-                    Label(project.relativePath(url), systemImage: symbol(for: url))
-                        .lineLimit(1)
-                        .truncationMode(.head)
-                        .tag(url)
-                }
+            let files = project.files
+            List(FileNode.tree(files, in: project), children: \.children,
+                 selection: Binding(get: { file.map { project.relativePath($0) } },
+                                    set: { path in
+                                        if let path, let url = files.first(where: { project.relativePath($0) == path }) { open(url) }
+                                    })) { node in
+                Label(node.name, systemImage: node.url.map(symbol(for:)) ?? "folder")
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(node.id)
             }
             .listStyle(.sidebar)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .clipped()
     }
 
     private func symbol(for url: URL) -> String {
@@ -167,8 +177,9 @@ struct CodeView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             if showOutput {
+                ResizeHandle(height: $outputHeight)
                 ConsoleView(lines: runtime.console, placeholder: "")
-                    .frame(height: 180)
+                    .frame(height: outputHeight)
             }
         }
     }
@@ -296,5 +307,40 @@ private struct QNXInspector: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.background, in: .rect(cornerRadius: 8))
         .contentShape(.rect)
+    }
+}
+
+/// A project's files as folders and files, for the file column.
+struct FileNode: Identifiable {
+    let id: String          // the path relative to the project
+    let name: String
+    let url: URL?           // nil for folders
+    var children: [FileNode]?
+
+    static func tree(_ files: [URL], in project: Project) -> [FileNode] {
+        final class Folder {
+            var folders: [String: Folder] = [:]
+            var files: [(String, URL)] = []
+        }
+        let root = Folder()
+        for url in files {
+            let parts = project.relativePath(url).split(separator: "/").map(String.init)
+            var folder = root
+            for part in parts.dropLast() {
+                if folder.folders[part] == nil { folder.folders[part] = Folder() }
+                folder = folder.folders[part]!
+            }
+            folder.files.append((parts.last ?? url.lastPathComponent, url))
+        }
+        func nodes(_ folder: Folder, prefix: String) -> [FileNode] {
+            let folders = folder.folders.keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending }.map { name in
+                FileNode(id: prefix + name + "/", name: name, url: nil, children: nodes(folder.folders[name]!, prefix: prefix + name + "/"))
+            }
+            let leaves = folder.files.sorted { $0.0.localizedStandardCompare($1.0) == .orderedAscending }.map {
+                FileNode(id: prefix + $0.0, name: $0.0, url: $0.1, children: nil)
+            }
+            return folders + leaves
+        }
+        return nodes(root, prefix: "")
     }
 }

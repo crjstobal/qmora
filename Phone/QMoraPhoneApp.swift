@@ -76,6 +76,12 @@ struct TargetListView: View {
             }
         }
         .onAppear(perform: openFromLaunchArguments)
+        .onChange(of: browser.found) {
+            // `-qmoraOpen Default` opens that Bonjour target as soon as it appears (screenshots).
+            guard path.isEmpty, let name = UserDefaults.standard.string(forKey: "qmoraOpen"),
+                  let target = browser.found.first(where: { $0.name == name }) else { return }
+            path = [target]
+        }
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active { browser.start() } else { browser.stop() }
         }

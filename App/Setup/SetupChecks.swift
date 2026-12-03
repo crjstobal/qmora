@@ -33,7 +33,7 @@ struct Requirement: Identifiable, Sendable {
     /// Why the step exists, in one line, for people new to QNX.
     var purpose: String {
         switch kind {
-        case .mac: "QNX targets run accelerated on Apple Silicon."
+        case .mac: "qMora and its QEMU targets are built for Apple Silicon."
         case .homebrew: "Installs QEMU."
         case .containerRuntime: "Apple's container tool. QNX build tools only exist for Linux; they run in a lightweight Linux container."
         case .qemu: "Runs QNX 8.0 on this Mac, no hardware needed."
