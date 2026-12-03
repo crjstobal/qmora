@@ -127,13 +127,13 @@ private struct ProjectRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: template?.symbol ?? "doc.text")
+            Image(systemName: template?.symbol ?? (project.isSample ? "shippingbox" : "doc.text"))
                 .font(.title3)
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(project.isSample ? Color.orange : Color.accentColor)
                 .frame(width: 26)
             VStack(alignment: .leading, spacing: 2) {
-                Text(project.name).font(.headline)
-                Text(runtime.state == .idle ? (template?.title ?? project.template)
+                Text(project.name).font(.headline).lineLimit(2)
+                Text(runtime.state == .idle ? (template?.title ?? (project.isSample ? "QNX sample" : project.template))
                      : runtime.state == .building ? "Building…" : "Running…")
                     .font(.caption)
                     .foregroundStyle(.secondary)

@@ -102,6 +102,7 @@ struct Project: Codable, Identifiable, Hashable {
                 walker.skipDescendants(); continue
             }
             let name = url.lastPathComponent
+            if name == Self.settingsName { continue }
             if wanted.contains(url.pathExtension.lowercased()) || name == "Makefile" || name == "makefile"
                 || name == "CMakeLists.txt" {
                 found.append(url)

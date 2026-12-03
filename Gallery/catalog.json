@@ -32,13 +32,13 @@
       "needs": [],
       "status": "runs",
       "recipe": {
-        "build": "make -C eventfd-shim CPULIST=aarch64\nqcc -Vgcc_ntoaarch64le eventfd-mgr.c -o eventfd-mgr\nqcc -Vgcc_ntoaarch64le -Ieventfd-shim/public eventfd-test.c -o eventfd-test -Leventfd-shim/nto/aarch64/so.le -leventfd",
+        "build": "make -C eventfd-shim CPULIST=aarch64\nqcc -Vgcc_ntoaarch64le -Ieventfd-shim/public eventfd-mgr.c -o eventfd-mgr\nqcc -Vgcc_ntoaarch64le -Ieventfd-shim/public eventfd-test.c -o eventfd-test -Leventfd-shim/nto/aarch64/so.le -leventfd",
         "files": [
           { "path": "eventfd-mgr" },
           { "path": "eventfd-test" },
           { "path": "eventfd-shim/nto/aarch64/so.le/libeventfd.so", "as": "libeventfd.so.1" }
         ],
-        "run": "echo '$ eventfd-mgr &   (the resource manager behind the shim)'\n./eventfd-mgr &\nsleep 1\necho '$ eventfd-test'\nLD_LIBRARY_PATH=$PWD ./eventfd-test\nslay -f -Q eventfd-mgr"
+        "run": "echo '$ eventfd-mgr &   (the resource manager behind the shim)'\n./eventfd-mgr &\nsleep 1\necho '$ eventfd-test'\nLD_LIBRARY_PATH=$PWD ./eventfd-test\nresult=$?\n# slay exits with the number of processes it stopped, not 0\nslay -f -Q eventfd-mgr\nexit $result"
       }
     },
     {
