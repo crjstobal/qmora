@@ -5,6 +5,7 @@ import SwiftUI
 enum HelpTopic: String, Identifiable {
     case setup, targets, targetSize, emulation, realDevices, vitals, console, sshPort, testProgram
     case projects, templates, build, run, openIn
+    case realtime, responseLatency, controlPriority, cpuLoad, threadTable, emulationTiming, experiment
 
     var id: String { rawValue }
 
@@ -24,6 +25,13 @@ enum HelpTopic: String, Identifiable {
         case .build: "Building for QNX"
         case .run: "Running on a target"
         case .openIn: "Editing the code"
+        case .realtime: "What is real-time?"
+        case .responseLatency: "Response latency"
+        case .controlPriority: "The control loop's priority"
+        case .cpuLoad: "Simulated AI load"
+        case .threadTable: "Threads and priorities"
+        case .emulationTiming: "Numbers under emulation"
+        case .experiment: "The guided experiment"
         }
     }
 
@@ -77,6 +85,93 @@ enum HelpTopic: String, Identifiable {
             Pi 4 or 5 with the QNX Quick Start image, works the same way over the network: \
             qMora connects with SSH, copies programs and runs them. Only Start and Stop are \
             different, because you power the board yourself.
+            """
+        case .realtime:
+            """
+            A real-time system is not about being fast: it is about being **on time, every time**. \
+            A brake controller that usually answers in 10 µs but sometimes takes 50 ms is broken.
+
+            QNX guarantees it with **fixed priorities**: the highest-priority thread that is ready \
+            always runs, right away, preempting anything below it. Nothing lower can delay it, \
+            however busy the machine is.
+
+            This screen proves it on your target. A small program, **qmora-rt**, runs a control \
+            loop that must react to a sensor every millisecond. You add load, change the loop's \
+            priority, and watch how quickly it reacts.
+            """
+        case .responseLatency:
+            """
+            The time from an event to the moment the thread that handles it starts running.
+
+            In **qmora-rt**, a *sensor* thread (priority 200) stands in for a hardware interrupt: \
+            every millisecond it stamps the time with `ClockCycles()` and sends the *control loop* \
+            a **pulse**, QNX's small non-blocking message. The control loop stamps the time again \
+            when it receives it. The difference is the response latency.
+
+            • **Average** is what you get most of the time.
+            • **Worst** is what matters for safety: the deadline must hold every time.
+            • A response later than **1 ms** misses its deadline: the next reading is already due.
+            """
+        case .controlPriority:
+            """
+            QNX priorities go from 1 (lowest) to 255. Programs you start get **10** by default; \
+            the simulated load runs at **9**.
+
+            • **63, above the load**: whenever the sensor fires, QNX stops a busy thread and runs \
+            the control loop at once. Latency stays low and steady under any load.
+            • **9, same as the load**: the control loop must wait its turn behind the busy \
+            threads (each gets a 4 ms time slice), so it misses deadlines.
+            • **8, below the load**: it only runs when nothing above it wants the CPU. With the \
+            load on, it practically never runs.
+
+            Changing it restarts qmora-rt with `-p <priority>`; the loop uses SCHED_FIFO.
+            """
+        case .cpuLoad:
+            """
+            Starts **qmora-load**: one busy thread per CPU at priority 9, round-robin. It stands \
+            in for heavy, unpredictable work, such as an AI model running inference, a video \
+            encoder or a bug stuck in a loop.
+
+            It runs just below ordinary programs (10), so the shell and SSH keep working while it \
+            saturates every CPU. Put it at 10 and logging in would have to queue behind it too.
+
+            Modern machines mix both worlds: an AI that *proposes* (slow, non-deterministic) and a \
+            controller that *decides* (fast, deterministic). On QNX they can share a machine safely \
+            because priorities, not luck, decide who runs.
+            """
+        case .threadTable:
+            """
+            Every thread on the target, read with QNX's `pidin` once a second.
+
+            • **Priority** is followed by the scheduling policy: **f** FIFO (runs until it \
+            blocks or something higher arrives), **r** round-robin (shares the CPU with equals \
+            in time slices).
+            • **State**: READY wants the CPU, RUNNING has it, RECEIVE waits for a message or \
+            pulse, NANOSLEEP sleeps.
+
+            Watch **control-loop**: it waits in RECEIVE until the sensor's pulse arrives. Its \
+            priority is the one you choose above.
+            """
+        case .emulationTiming:
+            """
+            Your target is an **emulated** ARM computer (QEMU without hardware acceleration), so \
+            every instruction is translated. Absolute numbers are higher and noisier than on a \
+            real board, where QNX responds in a few microseconds.
+
+            What carries over to real hardware is the **comparison**: the same program, the same \
+            load, only the priority changes. Hardware acceleration on Apple silicon is on qMora's \
+            roadmap.
+            """
+        case .experiment:
+            """
+            Runs four settings for 8 seconds each and keeps the results in the table:
+
+            1. Idle machine, control loop at 63.
+            2. Load on every CPU, control loop at 63.
+            3. Load on, control loop at 9 (same as the load).
+            4. Load on, control loop back at 63.
+
+            You can also change the settings by hand at any time.
             """
         case .vitals:
             """

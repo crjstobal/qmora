@@ -380,7 +380,12 @@ final class TargetsModel {
         guard let pid = pid(of: target) else { return }
         var name = [CChar](repeating: 0, count: 1024)
         proc_name(pid, &name, UInt32(name.count))
-        if String(cString: name).hasPrefix("qemu") { kill(pid, SIGTERM) }
+        if String(cString: name).hasPrefix("qemu") {
+            kill(pid, SIGTERM)
+            // Wait for it to let go of the disk image, or a new QEMU on it fails to start.
+            let deadline = Date().addingTimeInterval(3)
+            while kill(pid, 0) == 0 && Date() < deadline { usleep(50_000) }
+        }
         try? FileManager.default.removeItem(at: target.pidFile)
     }
 

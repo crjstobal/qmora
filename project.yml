@@ -18,6 +18,9 @@ targets:
       - path: Templates
         type: folder
         buildPhase: resources
+      - path: Agent
+        type: folder
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.servikaki.qmora

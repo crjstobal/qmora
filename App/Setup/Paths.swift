@@ -14,6 +14,8 @@ enum Paths {
     static let secrets = support.appending(path: "tmp", directoryHint: .isDirectory)
     static let ssh = support.appending(path: "ssh", directoryHint: .isDirectory)
     static let sshKey = ssh.appending(path: "id_ed25519")
+    /// The Real-time probe (qmora-rt, qmora-load): sources copied from the app, and builds.
+    static let agent = support.appending(path: "agent", directoryHint: .isDirectory)
 
     /// The user's projects: visible, theirs, and safe to put under version control.
     static let projects = home.appending(path: "Developer/qMora", directoryHint: .isDirectory)

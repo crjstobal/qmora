@@ -15,6 +15,35 @@ struct TargetConfig: Codable, Identifiable, Hashable, Sendable {
     var output: URL { folder.appending(path: "output", directoryHint: .isDirectory) }
     var settingsFile: URL { folder.appending(path: "target.json") }
     var pidFile: URL { folder.appending(path: "qemu.pid") }
+    /// Opens the shared connection in the background (it closes itself after two idle
+    /// minutes). Its output goes nowhere: a background ssh holding a pipe would keep readers
+    /// waiting forever.
+    func openSharedConnection() async {
+        let arguments = ["-M", "-N", "-f", "-o", "ControlPersist=120", "-o", "ServerAliveInterval=5",
+                         "-o", "ServerAliveCountMax=3"] + sshArguments().filter { $0 != "root@127.0.0.1" }
+            .replacingConnectTimeout() + ["-o", "ControlPath=\(controlPath)", "root@127.0.0.1"]
+        await Self.runQuietly("/usr/bin/ssh", arguments)
+    }
+
+    func closeSharedConnection() async {
+        await Self.runQuietly("/usr/bin/ssh", ["-o", "ControlPath=\(controlPath)", "-O", "exit", "root@127.0.0.1"])
+    }
+
+    private static func runQuietly(_ executable: String, _ arguments: [String]) async {
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: executable)
+            process.arguments = arguments
+            process.standardInput = FileHandle.nullDevice
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            process.terminationHandler = { _ in done.resume() }
+            do { try process.run() } catch { done.resume() }
+        }
+    }
+
+    /// Socket of the shared SSH connection (kept short: Unix socket paths are limited).
+    var controlPath: String { Paths.ssh.appending(path: "cm-\(sshPort)").path }
     var hasImage: Bool { FileManager.default.fileExists(atPath: output.appending(path: "ifs.bin").path) }
 
     var summary: String {
@@ -49,12 +78,19 @@ struct TargetConfig: Codable, Identifiable, Hashable, Sendable {
     }
 
     /// Arguments for `/usr/bin/ssh` that run `command` as root on the target, with qMora's key.
-    func sshArguments(_ command: String? = nil, interactive: Bool = false) -> [String] {
+    /// With `shared`, commands reuse the connection opened by `openSharedConnection()` if it
+    /// exists (SSH multiplexing): no new key exchange per command, which matters when the
+    /// target's CPUs are saturated on purpose and a fresh handshake would take seconds.
+    /// Without that connection they simply connect as usual.
+    func sshArguments(_ command: String? = nil, interactive: Bool = false, shared: Bool = false) -> [String] {
         var arguments = [
             "-i", Paths.sshKey.path, "-p", "\(sshPort)",
             "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
-            "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=5",
+            "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=\(shared ? 15 : 5)",
         ]
+        if shared {
+            arguments += ["-o", "ControlMaster=no", "-o", "ControlPath=\(controlPath)"]
+        }
         if !interactive { arguments += ["-o", "BatchMode=yes"] }
         arguments.append("root@127.0.0.1")
         if let command { arguments.append(command) }
@@ -98,5 +134,12 @@ enum TargetPreset: String, CaseIterable, Identifiable {
         case .standard: "Good for building and running most programs."
         case .multicore: "Four cores to explore threads, priorities and CPU affinity."
         }
+    }
+}
+
+private extension Array where Element == String {
+    /// The shared connection may take longer to open on a busy target.
+    func replacingConnectTimeout() -> [String] {
+        map { $0.hasPrefix("ConnectTimeout=") ? "ConnectTimeout=15" : $0 }
     }
 }
