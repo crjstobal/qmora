@@ -6,6 +6,7 @@ struct QMoraApp: App {
     @State private var targets = TargetsModel()
     @State private var projects = ProjectsModel()
     @State private var realtime = RealtimeModel()
+    @State private var ai = AIModel()
 
     var body: some Scene {
         // One window: qmora:// links (from qmora-mcp) go to it instead of opening new ones.
@@ -14,6 +15,7 @@ struct QMoraApp: App {
                 .environment(targets)
                 .environment(projects)
                 .environment(realtime)
+                .environment(ai)
                 .frame(minWidth: 1000, minHeight: 640)
                 // No blue focus ring on whichever control happens to get keyboard focus first.
                 .focusEffectDisabled()

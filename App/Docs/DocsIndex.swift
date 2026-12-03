@@ -36,11 +36,19 @@ final class DocsIndex: @unchecked Sendable {
 
     deinit { sqlite3_close(db) }
 
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var cached: (modified: Date, index: DocsIndex)?
+
+    /// The index, kept open (with its vectors in memory) until the file changes.
     static func open() throws -> DocsIndex {
-        guard FileManager.default.fileExists(atPath: file.path) else {
-            throw InstallError.needsManualStep("The QNX documentation index is not built yet. Open qMora > AI Assistants and build it (about 7 minutes, once).")
+        guard let modified = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date else {
+            throw InstallError.needsManualStep("The QNX documentation index is not built yet. Open qMora > AI Assistants and build it (a few minutes, once).")
         }
-        return try DocsIndex(path: file.path, readOnly: true)
+        lock.lock(); defer { lock.unlock() }
+        if let cached, cached.modified == modified { return cached.index }
+        let index = try DocsIndex(path: file.path, readOnly: true)
+        cached = (modified, index)
+        return index
     }
 
     static func statusLine() -> String {
@@ -55,26 +63,37 @@ final class DocsIndex: @unchecked Sendable {
 
     // MARK: Searching
 
-    func search(_ query: String, limit: Int) throws -> [Hit] {
+    private let searchLock = NSLock()
+
+    /// Search results, and whether any page contains the query's words at all.
+    func search(_ query: String, limit: Int) throws -> [Hit] { try searchWithMatch(query, limit: limit).hits }
+
+    func searchWithMatch(_ query: String, limit: Int) throws -> (hits: [Hit], keywordMatch: Bool) {
+        searchLock.lock(); defer { searchLock.unlock() }
         let candidates = 60
         var scores: [Int64: Double] = [:]
         // Keyword ranking. Each word is quoted, so FTS5 syntax in the query cannot break it.
         let words = query.split { !$0.isLetter && !$0.isNumber && $0 != "_" }.map { "\"\($0)\"" }
+        var keywordIDs: [Int64] = []
         if !words.isEmpty {
-            let match = words.joined(separator: " OR ")
-            for (rank, id) in ids("SELECT rowid FROM chunks_fts WHERE chunks_fts MATCH ? ORDER BY bm25(chunks_fts, 5.0, 3.0, 1.0) LIMIT \(candidates)",
-                                  bind: match).enumerated() {
-                scores[id, default: 0] += 1.0 / Double(60 + rank)
-            }
+            let match = words.joined(separator: words.count <= 2 ? " AND " : " OR ")
+            keywordIDs = ids("SELECT rowid FROM chunks_fts WHERE chunks_fts MATCH ? ORDER BY bm25(chunks_fts, 5.0, 3.0, 1.0) LIMIT \(candidates)",
+                             bind: match)
         }
-        // Semantic ranking.
+        // A name or two (MsgSend, pidin): exact matches lead and meaning only fills in.
+        // A question: both count the same.
+        let short = words.count <= 2
+        let semanticWeight = short && !keywordIDs.isEmpty ? 0.25 : 1.0
+        for (rank, id) in keywordIDs.enumerated() {
+            scores[id, default: 0] += 1.0 / Double(60 + rank)
+        }
         if let queryVector = Self.embed(query) {
             loadVectors()
             let ranked = vectors.map { ($0.key, Self.dot($0.value, queryVector)) }
                 .sorted { $0.1 > $1.1 }
                 .prefix(candidates)
             for (rank, item) in ranked.enumerated() {
-                scores[item.0, default: 0] += 1.0 / Double(60 + rank)
+                scores[item.0, default: 0] += semanticWeight / Double(60 + rank)
             }
         }
         // Best chunks, at most two per page.
@@ -87,7 +106,7 @@ final class DocsIndex: @unchecked Sendable {
             hits.append(hit)
             if hits.count == limit { break }
         }
-        return hits
+        return (hits, !keywordIDs.isEmpty)
     }
 
     func page(_ path: String) throws -> String {
@@ -149,23 +168,43 @@ final class DocsIndex: @unchecked Sendable {
             CREATE VIRTUAL TABLE chunks_fts USING fts5(title, section, text, tokenize = 'porter unicode61');
             BEGIN;
             """)
-        let embedder = Embedder()
-        for (number, url) in pages.enumerated() {
-            if number % 25 == 0 { progress(number, pages.count) }
-            guard let html = try? String(contentsOf: url, encoding: .utf8) else { continue }
-            let page = DocPage(html: html)
-            guard !page.title.isEmpty, page.text.count > 40 else { continue }
-            let path = String(url.path.dropFirst(source.path.count + 1))
-            let pageID = try index.insertPage(path: path, title: page.title, book: page.book, text: page.text)
-            for (section, text) in page.chunks() {
-                let vector = embedder.vector("\(page.title). \(section). \(text)")
-                try index.insertChunk(page: pageID, title: page.title, section: section, text: text, vector: vector)
+        // Parsing and embedding run on several cores, each with its own model instance; the
+        // database is written from this thread only.
+        struct Parsed { let path: String; let page: DocPage; let chunks: [(String, String, [Float]?)] }
+        let workers = max(2, min(8, ProcessInfo.processInfo.activeProcessorCount - 2))
+        let batchSize = 48
+        var embedderName = ""
+        var done = 0
+        for batchStart in stride(from: 0, to: pages.count, by: batchSize) {
+            let batch = Array(pages[batchStart..<min(batchStart + batchSize, pages.count)])
+            let results = ParsedBox<Parsed>(count: batch.count)
+            DispatchQueue.concurrentPerform(iterations: workers) { worker in
+                let embedder = Embedder.forThread()
+                if worker == 0 { results.note(embedder.name) }
+                for i in stride(from: worker, to: batch.count, by: workers) {
+                    guard let html = try? String(contentsOf: batch[i], encoding: .utf8) else { continue }
+                    let page = DocPage(html: html)
+                    guard !page.title.isEmpty, page.text.count > 40 else { continue }
+                    let chunks = page.chunks().map { section, text in
+                        (section, text, embedder.vector("\(page.title). \(section). \(text)"))
+                    }
+                    results.set(i, Parsed(path: String(batch[i].path.dropFirst(source.path.count + 1)), page: page, chunks: chunks))
+                }
             }
+            embedderName = results.noteValue ?? embedderName
+            for case let parsed? in results.items {
+                let pageID = try index.insertPage(path: parsed.path, title: parsed.page.title, book: parsed.page.book, text: parsed.page.text)
+                for (section, text, vector) in parsed.chunks {
+                    try index.insertChunk(page: pageID, title: parsed.page.title, section: section, text: text, vector: vector)
+                }
+            }
+            done += batch.count
+            progress(done, pages.count)
         }
         try index.execute("COMMIT;")
         try index.setMeta("built", ISO8601DateFormatter().string(from: Date()).prefix(10).description)
         try index.setMeta("schema", schemaVersion)
-        try index.setMeta("embedding", embedder.name)
+        try index.setMeta("embedding", embedderName)
         progress(pages.count, pages.count)
         try? fm.removeItem(at: file)
         try fm.moveItem(at: temporary, to: file)
@@ -269,9 +308,28 @@ final class DocsIndex: @unchecked Sendable {
     }
 }
 
+/// Results filled in by concurrent workers, one slot each.
+private final class ParsedBox<T>: @unchecked Sendable {
+    private let lock = NSLock()
+    private(set) var items: [T?]
+    private(set) var noteValue: String?
+    init(count: Int) { items = Array(repeating: nil, count: count) }
+    func set(_ index: Int, _ value: T) { lock.lock(); items[index] = value; lock.unlock() }
+    func note(_ value: String) { lock.lock(); noteValue = value; lock.unlock() }
+}
+
 /// Unit-length sentence vectors from Apple's on-device contextual embedding (mean of the
 /// token vectors). Falls back to the static sentence embedding if the model is unavailable.
 final class Embedder {
+    /// One embedder per thread: the model is not shared across threads.
+    static func forThread() -> Embedder {
+        let key = "qmora.embedder"
+        if let existing = Thread.current.threadDictionary[key] as? Embedder { return existing }
+        let embedder = Embedder()
+        Thread.current.threadDictionary[key] = embedder
+        return embedder
+    }
+
     private let contextual: NLContextualEmbedding?
     private let sentence: NLEmbedding?
     let name: String
@@ -293,8 +351,10 @@ final class Embedder {
         if let contextual, let result = try? contextual.embeddingResult(for: text, language: .english) {
             sum = Array(repeating: 0, count: contextual.dimension)
             var tokens = 0
+            let dimension = sum.count
             result.enumerateTokenVectors(in: text.startIndex..<text.endIndex) { vector, _ in
-                for i in 0..<min(vector.count, sum.count) { sum[i] += vector[i] }
+                guard vector.count == dimension else { return true }
+                vDSP_vaddD(sum, 1, vector, 1, &sum, 1, vDSP_Length(dimension))
                 tokens += 1
                 return true
             }

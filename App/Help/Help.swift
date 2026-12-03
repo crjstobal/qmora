@@ -7,6 +7,7 @@ enum HelpTopic: String, Identifiable {
     case projects, templates, build, run, openIn
     case realtime, responseLatency, controlPriority, cpuLoad, threadTable, emulationTiming, experiment
     case code, qnxAPIs, samples
+    case aiAssistants, mcp, docsIndex, skill
 
     var id: String { rawValue }
 
@@ -36,6 +37,10 @@ enum HelpTopic: String, Identifiable {
         case .code: "Reading and editing code"
         case .qnxAPIs: "QNX calls in this file"
         case .samples: "QNX's official samples"
+        case .aiAssistants: "AI assistants and QNX"
+        case .mcp: "The MCP server"
+        case .docsIndex: "The documentation index"
+        case .skill: "The skill"
         }
     }
 
@@ -89,6 +94,52 @@ enum HelpTopic: String, Identifiable {
             Pi 4 or 5 with the QNX Quick Start image, works the same way over the network: \
             qMora connects with SSH, copies programs and runs them. Only Start and Stop are \
             different, because you power the board yourself.
+            """
+        case .aiAssistants:
+            """
+            AI coding assistants know Linux far better than QNX, and they cannot reach your QNX \
+            targets. qMora gives them three things:
+
+            • **Tools** through MCP, the standard way assistants call outside programs: start a \
+            target, build, run, inspect threads, measure latency.
+            • **Knowledge**: a search over QNX's own documentation, so they look things up instead \
+            of guessing from Linux habits.
+            • **Guidance**: a skill, a short manual on how QNX differs and how to work with qMora.
+
+            They work with any assistant that supports MCP. Your code stays on your Mac.
+            """
+        case .mcp:
+            """
+            **MCP** (Model Context Protocol) is an open standard for giving AI assistants tools. \
+            qMora includes an MCP server, `qmora-mcp`, inside the app. The assistant starts it and \
+            talks to it over standard input and output; nothing listens on the network.
+
+            It works on the same targets and projects you see in qMora. Starting a target goes \
+            through the app, which shows its console. Connecting only edits the assistant's \
+            settings file, with a backup next to it.
+            """
+        case .docsIndex:
+            """
+            The QNX SDP comes with QNX's full documentation (about 5,000 pages). qMora indexes \
+            your copy on this Mac, so nothing is downloaded or shared and it matches your SDP version.
+
+            Each page is split into passages, stored two ways:
+
+            • **Keywords** (SQLite full-text search): finds exact names like `MsgSend` or `pidin`.
+            • **Meaning** (vectors from Apple's on-device language model): finds passages that \
+            answer a question even when they use other words.
+
+            A search runs both and merges the results. The assistant uses it through \
+            `search_qnx_docs`; you can try it here.
+            """
+        case .skill:
+            """
+            A **skill** is a folder with a `SKILL.md` file that coding agents read when a task \
+            matches its description. qMora's skill, `qnx-qmora`, teaches the assistant the work \
+            loop (status, docs, build, run, inspect) and the QNX facts that trip up Linux habits: \
+            no epoll or eventfd, message passing, priorities, `slay`'s exit status and more.
+
+            QNX publishes its own skills for porting Linux packages; they complement this one.
             """
         case .samples:
             """

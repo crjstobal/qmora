@@ -244,9 +244,13 @@ struct Tools {
         }
         let limit = min(max(arguments["limit"] as? Int ?? 6, 1), 20)
         let index = try DocsIndex.open()
-        let hits = try index.search(query, limit: limit)
+        let (hits, keywordMatch) = try index.searchWithMatch(query, limit: limit)
         guard !hits.isEmpty else { return Outcome(text: "No matches for \"\(query)\".") }
-        return Outcome(text: hits.enumerated().map { number, hit in
+        let words = query.split(separator: " ").count
+        let warning = !keywordMatch && words <= 2
+            ? "No page of the QNX 8.0 documentation contains \"\(query)\": it is probably not part of QNX (a Linux-only API?). Related passages by meaning:\n\n"
+            : ""
+        return Outcome(text: warning + hits.enumerated().map { number, hit in
             "\(number + 1). \(hit.title)\(hit.section.isEmpty ? "" : " > \(hit.section)")\n   path: \(hit.path)\n   \(hit.excerpt)"
         }.joined(separator: "\n\n"))
     }

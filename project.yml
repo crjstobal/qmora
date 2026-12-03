@@ -24,6 +24,9 @@ targets:
       - path: Gallery
         type: folder
         buildPhase: resources
+      - path: Skill
+        type: folder
+        buildPhase: resources
     dependencies:
       - target: qmora-mcp
         embed: true

@@ -23,6 +23,19 @@ struct QMoraMCP {
         """
 
     static func main() async {
+        // `qmora-mcp --build-docs` builds the documentation index from a terminal.
+        if CommandLine.arguments.contains("--build-docs") {
+            do {
+                try DocsIndex.build { done, total in
+                    FileHandle.standardError.write(Data("\rIndexing QNX documentation: \(done)/\(total) pages".utf8))
+                }
+                print("\n" + DocsIndex.statusLine())
+            } catch {
+                print("\n\(error.localizedDescription)")
+                exit(1)
+            }
+            return
+        }
         let tools = Tools()
         for await line in StdinLines() {
             guard let data = line.data(using: .utf8),
