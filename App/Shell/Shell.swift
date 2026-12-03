@@ -15,10 +15,10 @@ enum Shell {
 
     /// Runs an executable and returns its combined output once it finishes. For quick checks.
     static func run(_ executable: String, _ arguments: [String] = [],
-                    environment: [String: String]? = nil) async -> Result {
+                    environment: [String: String]? = nil, input: URL? = nil) async -> Result {
         var lines: [String] = []
         var status: Int32 = -1
-        for await event in stream(executable, arguments, environment: environment) {
+        for await event in stream(executable, arguments, environment: environment, input: input) {
             switch event {
             case .line(let line): lines.append(line)
             case .exit(let code): status = code
@@ -29,10 +29,11 @@ enum Shell {
 
     /// Runs an executable and yields its output line by line, in order, then its exit status.
     /// Carriage returns count as line breaks so progress bars show up as they change.
-    /// Cancelling the consuming task terminates the process.
+    /// Cancelling the consuming task terminates the process. `input`, if given, is fed to stdin.
     static func stream(_ executable: String, _ arguments: [String] = [],
                        environment: [String: String]? = nil,
-                       directory: URL? = nil) -> AsyncStream<Event> {
+                       directory: URL? = nil,
+                       input: URL? = nil) -> AsyncStream<Event> {
         AsyncStream { continuation in
             let process = Process()
             process.executableURL = URL(fileURLWithPath: executable)
@@ -44,7 +45,11 @@ enum Shell {
             let pipe = Pipe()
             process.standardOutput = pipe
             process.standardError = pipe
-            process.standardInput = FileHandle.nullDevice
+            if let input, let file = try? FileHandle(forReadingFrom: input) {
+                process.standardInput = file
+            } else {
+                process.standardInput = FileHandle.nullDevice
+            }
 
             let splitter = LineSplitter { continuation.yield(.line($0)) }
             let handle = pipe.fileHandleForReading

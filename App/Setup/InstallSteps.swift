@@ -133,7 +133,7 @@ struct InstallSteps {
             rm -rf \(target)
             mkdir -p \(target)
             cd \(target)
-            mkqnximage --type=qemu --arch=aarch64le --ssh-ident=\(Shell.quote(Paths.sshKey.path + ".pub"))
+            mkqnximage --type=qemu --arch=aarch64le --hostname=default --ssh-ident=\(Shell.quote(Paths.sshKey.path + ".pub"))
             ls -la output
             """))
     }

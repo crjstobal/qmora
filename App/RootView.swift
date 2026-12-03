@@ -40,10 +40,21 @@ struct RootView: View {
             }
             .navigationSplitViewColumnWidth(min: 180, ideal: 200)
         } detail: {
-            switch area {
-            case .setup: SetupView()
-            default: ComingSoonView(area: area)
+            detail
+        }
+        .onAppear {
+            // `open qMora.app --args -qmoraArea targets` opens a section directly.
+            if let name = UserDefaults.standard.string(forKey: "qmoraArea"), let item = Area(rawValue: name) {
+                area = item
             }
+        }
+    }
+
+    @ViewBuilder private var detail: some View {
+        switch area {
+        case .setup: SetupView()
+        case .targets: TargetsView()
+        default: ComingSoonView(area: area)
         }
     }
 }
