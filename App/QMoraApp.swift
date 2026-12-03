@@ -8,7 +8,8 @@ struct QMoraApp: App {
     @State private var realtime = RealtimeModel()
 
     var body: some Scene {
-        WindowGroup {
+        // One window: qmora:// links (from qmora-mcp) go to it instead of opening new ones.
+        Window("qMora", id: "main") {
             RootView()
                 .environment(targets)
                 .environment(projects)
@@ -16,7 +17,18 @@ struct QMoraApp: App {
                 .frame(minWidth: 1000, minHeight: 640)
                 // No blue focus ring on whichever control happens to get keyboard focus first.
                 .focusEffectDisabled()
+                .onOpenURL { handle($0) }
         }
         .defaultSize(width: 1200, height: 780)
+    }
+
+    /// qmora://start-target?id=<target>: qmora-mcp asks the app to boot a target, because the
+    /// app owns QEMU (it shows the console and stops it on quit).
+    private func handle(_ url: URL) {
+        guard url.scheme == "qmora", url.host == "start-target",
+              let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "id" })?.value
+        else { return }
+        if targets.targets.isEmpty { targets.load() }
+        if let target = targets.targets.first(where: { $0.id == id }) { targets.start(target) }
     }
 }

@@ -24,6 +24,18 @@ targets:
       - path: Gallery
         type: folder
         buildPhase: resources
+    dependencies:
+      - target: qmora-mcp
+        embed: true
+        codeSign: true
+        copy:
+          destination: executables
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleURLTypes:
+          - CFBundleURLName: com.servikaki.qmora
+            CFBundleURLSchemes: [qmora]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.servikaki.qmora
@@ -33,3 +45,24 @@ targets:
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.developer-tools
         MARKETING_VERSION: "0.1"
         CURRENT_PROJECT_VERSION: "1"
+  qmora-mcp:
+    type: tool
+    platform: macOS
+    sources:
+      - path: MCP
+      - App/Setup/Paths.swift
+      - App/Setup/SDKContainer.swift
+      - App/Shell/Shell.swift
+      - App/Shared/Errors.swift
+      - App/Targets/TargetConfig.swift
+      - App/Projects/Project.swift
+      - App/Projects/Gallery.swift
+      - App/Docs/DocsIndex.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.servikaki.qmora.mcp
+        PRODUCT_NAME: qmora-mcp
+        SKIP_INSTALL: YES
+        # One request at a time over stdio, with untyped JSON: Swift 5 mode keeps the
+        # dictionaries simple without real concurrency risk.
+        SWIFT_VERSION: "5.0"
