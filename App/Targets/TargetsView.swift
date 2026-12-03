@@ -32,12 +32,6 @@ struct TargetsView: View {
             }
         }
         .sectionTitle("Targets", help: .targets)
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button("New Target", systemImage: "plus") { sheet = .create }
-                    .disabled(!model.sdkInstalled)
-            }
-        }
         .onAppear { if model.targets.isEmpty { model.load() } }
         .task { await debugLaunch() }
         .sheet(item: $sheet) { mode in
@@ -65,6 +59,12 @@ struct TargetsView: View {
 
     private var sidebar: some View {
         VStack(spacing: 0) {
+            ColumnHeader(title: model.targets.count == 1 ? "1 target" : "\(model.targets.count) targets") {
+                Button { sheet = .create } label: { Image(systemName: "plus") }
+                    .disabled(!model.sdkInstalled)
+                    .help("New target")
+            }
+            Divider()
             // Clicking empty space must not clear the selection (the detail would go blank).
             List(selection: Binding(get: { model.selection }, set: { if let id = $0 { model.selection = id } })) {
                 ForEach(model.targets) { target in
@@ -497,6 +497,29 @@ private struct PresetCard: View {
         .background(isSelected ? Color.accentColor.opacity(0.12) : Color.clear, in: .rect(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10)
             .strokeBorder(isSelected ? Color.accentColor : Color.secondary.opacity(0.3)))
+    }
+}
+
+// MARK: - Column header
+
+/// The top of a list column: a count on the left, its actions on the right.
+struct ColumnHeader<Actions: View>: View {
+    let title: String
+    @ViewBuilder let actions: Actions
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Text(title)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.secondary)
+            Spacer()
+            actions
+        }
+        .buttonStyle(.borderless)
+        .labelStyle(.iconOnly)
+        .font(.title3)
+        .padding(.horizontal, 14)
+        .frame(height: 40)
     }
 }
 

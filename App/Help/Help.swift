@@ -297,6 +297,7 @@ struct HelpButton: View {
                 .foregroundStyle(.secondary)
         }
         .buttonStyle(.plain)
+        .focusEffectDisabled()
         .help(topic.title)
         .popover(isPresented: $isShowing, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 10) {

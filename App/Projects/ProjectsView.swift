@@ -28,15 +28,6 @@ struct ProjectsView: View {
             }
         }
         .sectionTitle("Projects", help: .projects)
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button("QNX Samples", systemImage: "square.grid.2x2") { isBrowsing = true }
-                    .help("Browse and import QNX's official sample apps")
-            }
-            ToolbarItem(placement: .primaryAction) {
-                Button("New Project", systemImage: "plus") { isCreating = true }
-            }
-        }
         .onAppear { model.load() }
         .task { await debugLaunch() }
         .sheet(isPresented: $isBrowsing) {
@@ -64,6 +55,18 @@ struct ProjectsView: View {
     }
 
     private var sidebar: some View {
+        VStack(spacing: 0) {
+        ColumnHeader(title: model.projects.count == 1 ? "1 project" : "\(model.projects.count) projects") {
+            Button { isBrowsing = true } label: {
+                Label("QNX Samples", systemImage: "square.grid.2x2")
+            }
+            .help("Browse and import QNX's official sample apps")
+            Button { isCreating = true } label: {
+                Image(systemName: "plus")
+            }
+            .help("New project from a template")
+        }
+        Divider()
         List(selection: Binding(get: { model.selection }, set: { if let id = $0 { model.selection = id } })) {
             ForEach(model.projects) { project in
                 ProjectRow(project: project, template: model.template(for: project),
@@ -75,6 +78,7 @@ struct ProjectsView: View {
                         Button("Move to Trash…", role: .destructive) { confirmTrash = project }
                     }
             }
+        }
         }
         .frame(width: 240)
     }

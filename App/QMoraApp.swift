@@ -14,6 +14,8 @@ struct QMoraApp: App {
                 .environment(projects)
                 .environment(realtime)
                 .frame(minWidth: 1000, minHeight: 640)
+                // No blue focus ring on whichever control happens to get keyboard focus first.
+                .focusEffectDisabled()
         }
         .defaultSize(width: 1200, height: 780)
     }
