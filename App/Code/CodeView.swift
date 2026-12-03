@@ -51,6 +51,7 @@ struct CodeView: View {
         .sectionTitle("Code", help: .code)
         .onAppear { openFirstFile() }
         .onChange(of: projects.selection) { openFirstFile() }
+        .onChange(of: projects.fileToOpen) { openFirstFile() }
         .task { await debugLaunch() }
         .alert("Could not save", isPresented: Binding(get: { saveError != nil }, set: { if !$0 { saveError = nil } })) {
             Button("OK") {}
@@ -188,6 +189,10 @@ struct CodeView: View {
 
     private func openFirstFile() {
         guard let project else { file = nil; return }
+        if let requested = projects.fileToOpen {
+            projects.fileToOpen = nil
+            if project.files.contains(requested) { open(requested); return }
+        }
         if let file, project.files.contains(file) { return }
         let preferred = project.files.first { ["c", "cpp"].contains($0.pathExtension) }
             ?? project.files.first { $0.pathExtension == "md" } ?? project.files.first

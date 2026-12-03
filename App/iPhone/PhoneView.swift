@@ -1,43 +1,40 @@
 import SwiftUI
 
-/// Home → iPhone: what qMora for iPhone is, which targets it can see right now, and how to
-/// watch a board in the field without a Mac.
-struct PhoneView: View {
+/// The iPhone half of Home → Mac and iPhone Setup: what qMora for iPhone is, which targets it
+/// can see right now, and how to watch a board in the field without a Mac.
+struct PhoneSetupSection: View {
     @Environment(TargetsModel.self) private var targets
     @AppStorage(Preferences.shareWithIPhoneKey) private var shareWithIPhone = true
     private let link = PhoneLink.shared
 
     var body: some View {
-        ScrollView {
-            HStack(alignment: .top, spacing: 40) {
-                VStack(alignment: .leading, spacing: 28) {
+        VStack(alignment: .leading, spacing: 20) {
+            HomeSectionHeader(symbol: "iphone", title: "Your iPhone", help: .iPhone) {
+                ComingSoonBadge()
+            }
+            HStack(alignment: .top, spacing: 36) {
+                VStack(alignment: .leading, spacing: 24) {
                     intro
                     targetList
                     board
                 }
-                .frame(maxWidth: 560, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 Image("PhoneScreenshot")
                     .resizable()
                     .scaledToFit()
-                    .frame(height: 560)
-                    .clipShape(.rect(cornerRadius: 44))
-                    .overlay(RoundedRectangle(cornerRadius: 44).strokeBorder(.secondary.opacity(0.4), lineWidth: 6))
-                    .shadow(color: .black.opacity(0.25), radius: 24, y: 10)
+                    .frame(height: 470)
+                    .clipShape(.rect(cornerRadius: 38))
+                    .overlay(RoundedRectangle(cornerRadius: 38).strokeBorder(.secondary.opacity(0.4), lineWidth: 5))
+                    .shadow(color: .black.opacity(0.25), radius: 20, y: 8)
             }
-            .padding(32)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .scrollIndicators(.never)
-        .edgeFade()
-        .sectionTitle("iPhone", help: .iPhone)
     }
 
     private var intro: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("qMora for iPhone").font(.largeTitle.bold())
+        VStack(alignment: .leading, spacing: 8) {
             Text("Watch a QNX target from your pocket: CPU load, every thread with its priority, and the Real-time and Resilience experiments while they run. Handy when the laptop stays on the desk and the robot is on the bench.")
-                .font(.title3)
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             Label("Read-only. The phone can watch a target, never change it.", systemImage: "lock")
                 .font(.callout)
                 .foregroundStyle(.secondary)
@@ -45,10 +42,10 @@ struct PhoneView: View {
     }
 
     private var targetList: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             Text("Visible from your iPhone").font(.headline)
             if !shareWithIPhone {
-                Label("Sharing is off in Settings (⌘,).", systemImage: "eye.slash").foregroundStyle(.orange)
+                Label("Sharing is off in Settings.", systemImage: "eye.slash").foregroundStyle(.orange)
             }
             VStack(spacing: 0) {
                 ForEach(targets.targets) { target in
@@ -69,10 +66,10 @@ struct PhoneView: View {
                         Spacer()
                     }
                     .padding(12)
-                    if target.id != targets.targets.last?.id { Divider() }
+                    if target.id != targets.targets.last?.id { Divider().padding(.leading, 52) }
                 }
             }
-            .background(.quaternary.opacity(0.4), in: .rect(cornerRadius: 12))
+            .background(.background.secondary, in: .rect(cornerRadius: 12))
             Text("The phone finds them on its own (Bonjour) when it's on the same Wi-Fi as this Mac.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
@@ -84,12 +81,15 @@ struct PhoneView: View {
             Text("On a board, without the Mac").font(.headline)
             Text("The phone talks to QNX directly, through `qmora-status`: a small server that reads the system with `devctl()` on `/proc` and runs at priority 10, below any control loop. Copy it to a QNX 8.0 board (aarch64le), start it, and add the board's address in the iPhone app.")
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             Text(verbatim: "scp qmora-status root@<board>:/tmp && ssh root@<board> '/tmp/qmora-status &'")
                 .font(.callout.monospaced())
                 .textSelection(.enabled)
+                .lineLimit(1)
+                .truncationMode(.middle)
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.quaternary.opacity(0.4), in: .rect(cornerRadius: 8))
+                .background(.background.secondary, in: .rect(cornerRadius: 8))
             Button("Show qmora-status in Finder", systemImage: "folder") {
                 let binary = AgentPrograms.binaries.appending(path: "qmora-status")
                 if FileManager.default.fileExists(atPath: binary.path) {
@@ -100,6 +100,54 @@ struct PhoneView: View {
             }
             .help("It's built the first time a target starts")
         }
+    }
+}
+
+/// qMora for iPhone is not on the App Store yet: say so where the app is shown.
+struct ComingSoonBadge: View {
+    var body: some View {
+        Label("Coming soon to the App Store", systemImage: "clock")
+            .font(.callout.weight(.medium))
+            .padding(.horizontal, 12).padding(.vertical, 5)
+            .background(Color.accentColor.opacity(0.12), in: .capsule)
+            .foregroundStyle(Color.accentColor)
+            .help("qMora for iPhone isn't published yet. The Mac side (status server and Bonjour) already works.")
+    }
+}
+
+/// A section of a Home page: an icon, a title, its help, and optional accessories on the right.
+struct HomeSectionHeader<Accessory: View>: View {
+    let symbol: String
+    let title: String
+    let help: HelpTopic
+    @ViewBuilder var accessory: Accessory
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol)
+                .font(.title2)
+                .foregroundStyle(Color.accentColor)
+                .frame(width: 30)
+            Text(title).font(.title2.bold())
+            HelpButton(help)
+            Spacer()
+            accessory
+        }
+    }
+}
+
+extension HomeSectionHeader where Accessory == EmptyView {
+    init(symbol: String, title: String, help: HelpTopic) {
+        self.init(symbol: symbol, title: title, help: help) { EmptyView() }
+    }
+}
+
+extension View {
+    /// The column every Home page uses: same width, same margins, centered in the window.
+    func homePage() -> some View {
+        padding(32)
+            .frame(maxWidth: 1000, alignment: .leading)
+            .frame(maxWidth: .infinity)
     }
 }
 

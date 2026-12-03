@@ -16,9 +16,7 @@ struct AIView: View {
                 }
                 toolsCard
             }
-            .padding(24)
-            .frame(maxWidth: 1100, alignment: .leading)
-            .frame(maxWidth: .infinity)
+            .homePage()
         }
         .scrollIndicators(.never)
         .edgeFade()
@@ -32,9 +30,8 @@ struct AIView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Let your AI assistant work on QNX")
-                .font(.title2.weight(.semibold))
+        VStack(alignment: .leading, spacing: 12) {
+            HomeSectionHeader(symbol: "sparkles", title: "Let your AI assistant work on QNX", help: .aiAssistants)
             Text("Claude Code, Codex, Cursor, Copilot and others can drive qMora: build and run on your QNX targets, read threads and priorities, measure real-time behaviour and look things up in QNX's own documentation.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

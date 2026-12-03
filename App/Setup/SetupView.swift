@@ -1,32 +1,30 @@
 import SwiftUI
 
 struct SetupView: View {
+    /// Set by the Lab's iPhone button: scroll down to the iPhone section, then reset.
+    @Binding var focusPhone: Bool
     @State private var model = SetupModel()
     @State private var confirmReset: SetupModel.ResetScope?
 
     var body: some View {
         VStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    header
-                    if let failure = model.failure {
-                        Label(failure, systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
-                            .textSelection(.enabled)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 44) {
+                        macSection
+                        Divider()
+                        PhoneSetupSection().id("iphone")
                     }
-                    VStack(spacing: 0) {
-                        ForEach(Array(model.requirements.enumerated()), id: \.element.id) { index, requirement in
-                            RequirementRow(step: index + 1, requirement: requirement, model: model)
-                            if index < model.requirements.count - 1 { Divider().padding(.leading, 56) }
-                        }
-                    }
-                    .background(.background.secondary, in: .rect(cornerRadius: 12))
+                    .homePage()
                 }
-                .padding(32)
-                .frame(maxWidth: 760, alignment: .leading)
-                .frame(maxWidth: .infinity)
+                .scrollIndicators(.never)
+                .onChange(of: focusPhone, initial: true) { _, focus in
+                    guard focus else { return }
+                    withAnimation(.smooth) { proxy.scrollTo("iphone", anchor: .top) }
+                    focusPhone = false
+                }
             }
-            .edgeFade(bottom: false)
+            .edgeFade(bottom: model.log.isEmpty)
 
             if !model.log.isEmpty {
                 Divider()
@@ -36,7 +34,7 @@ struct SetupView: View {
             }
         }
         .animation(.smooth, value: model.log.isEmpty)
-        .sectionTitle("Setup", help: .setup)
+        .sectionTitle("Mac and iPhone Setup", help: .setup)
         .toolbar { toolbar }
         .task {
             await model.refresh()
@@ -89,16 +87,31 @@ struct SetupView: View {
         }
     }
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("From a clean Mac to QNX 8.0")
-                .font(.largeTitle.bold())
-            Text(model.allReady ? "Everything is ready" : "\(model.readyCount) of \(model.requirements.count) ready")
-                .font(.title3)
+    private var macSection: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            HomeSectionHeader(symbol: "laptopcomputer", title: "This Mac", help: .setup) {
+                Text(model.allReady ? "Everything is ready" : "\(model.readyCount) of \(model.requirements.count) ready")
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(model.allReady ? .green : .secondary)
+                    .contentTransition(.numericText())
+            }
+            Text("From a clean Mac to QNX 8.0 running in an emulator: the tools, the QNX SDK and your first target, installed in order. Each step says what it is for.")
                 .foregroundStyle(.secondary)
-                .contentTransition(.numericText())
+                .fixedSize(horizontal: false, vertical: true)
             ProgressView(value: Double(model.readyCount), total: Double(model.requirements.count))
                 .animation(.smooth, value: model.readyCount)
+            if let failure = model.failure {
+                Label(failure, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .textSelection(.enabled)
+            }
+            VStack(spacing: 0) {
+                ForEach(Array(model.requirements.enumerated()), id: \.element.id) { index, requirement in
+                    RequirementRow(step: index + 1, requirement: requirement, model: model)
+                    if index < model.requirements.count - 1 { Divider().padding(.leading, 56) }
+                }
+            }
+            .background(.background.secondary, in: .rect(cornerRadius: 12))
         }
     }
 }

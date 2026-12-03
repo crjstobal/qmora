@@ -174,13 +174,15 @@ private struct ProjectDetail: View {
                 Divider()
                 ScrollView {
                     MarkdownText(url: project.readme)
-                        .padding(20)
-                        .frame(maxWidth: 720, alignment: .leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 32)
+                        .padding(.vertical, 24)
+                        .frame(maxWidth: 820, alignment: .leading)
+                        .frame(maxWidth: .infinity)
                 }
                 .scrollIndicators(.never)
             }
             .frame(minHeight: 120, maxHeight: .infinity)
+            .edgeFade(top: false)
             ResizeHandle(height: $outputHeight)
             HStack(spacing: 6) {
                 Text("Output").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
@@ -303,6 +305,7 @@ private struct ProjectDetail: View {
 }
 
 private struct FileList: View {
+    @Environment(ProjectsModel.self) private var model
     let project: Project
 
     var body: some View {
@@ -311,7 +314,8 @@ private struct FileList: View {
                 OutlineGroup(FileNode.tree(project.files, in: project), children: \.children) { node in
                     if let file = node.url {
                         Button {
-                            NSWorkspace.shared.open(file)
+                            model.selection = project.id
+                            model.fileToOpen = file
                         } label: {
                             Label(node.name, systemImage: symbol(for: file))
                                 .lineLimit(1)
@@ -320,7 +324,7 @@ private struct FileList: View {
                                 .contentShape(.rect)
                         }
                         .buttonStyle(.plain)
-                        .help("Open \(node.id) in its default app")
+                        .help("Open \(node.id) in Code")
                     } else {
                         Label(node.name, systemImage: "folder")
                     }
