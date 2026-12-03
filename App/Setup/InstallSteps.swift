@@ -106,7 +106,7 @@ struct InstallSteps {
             try await model.run(SDKContainer.exec("Adding QEMU target support", container: try container(), script: """
                 cd \(folder)
                 for package in com.qnx.qnx800.target.qemuvirt com.qnx.qnx800.target.driver.virtio \
-                               com.qnx.qnx800.target.net.devsvirtio; do
+                               com.qnx.qnx800.target.net.devsvirtio com.qnx.qnx800.target.os_services.ham; do
                   \(clt) -destination \(sdp) -installPackage "$package"
                 done
                 ls \(sdp)/target/qnx/aarch64le/sbin/devb-virtio

@@ -185,14 +185,14 @@ final class RealtimeModel: ConsoleSink {
         state = .preparing("Building the probe…")
         sessionTask = Task {
             do {
-                try await buildAgent()
+                try await AgentPrograms.build(into: self)
                 state = .preparing("Waiting for \(target.name)…")
                 try await waitUntilReady(target, targets: targets)
                 state = .preparing("Copying the probe to \(target.name)…")
                 await target.openSharedConnection()
                 // A target that just booted can drop an SSH connection: try again briefly.
                 for attempt in 1...3 {
-                    do { try await upload(to: target); break } catch where attempt < 3 && !(error is CancellationError) {
+                    do { try await AgentPrograms.upload(AgentPrograms.files(["qmora-rt", "qmora-load"]), to: target, into: self); break } catch where attempt < 3 && !(error is CancellationError) {
                         try await Task.sleep(for: .seconds(1))
                     }
                 }
@@ -401,26 +401,6 @@ final class RealtimeModel: ConsoleSink {
 
     // MARK: Preparing
 
-    /// Copies the probe's sources out of the app (the build container only sees the home
-    /// folder) and builds them with qcc when they changed.
-    private func buildAgent() async throws {
-        let fm = FileManager.default
-        guard let bundled = Bundle.main.resourceURL?.appending(path: "Agent", directoryHint: .isDirectory) else { return }
-        let source = Paths.agent.appending(path: "src", directoryHint: .isDirectory)
-        let binaries = Paths.agent.appending(path: "aarch64le", directoryHint: .isDirectory)
-        let sameSources = fm.contentsEqual(atPath: bundled.path, andPath: source.path)
-        let built = ["qmora-rt", "qmora-load"].allSatisfy { fm.fileExists(atPath: binaries.appending(path: $0).path) }
-        if sameSources && built { return }
-        try? fm.removeItem(at: source)
-        try Paths.ensure(Paths.agent)
-        try fm.copyItem(at: bundled, to: source)
-        try await ContainerRunner.run(into: self, title: "make   (qmora-rt and qmora-load for QNX 8.0, aarch64le)", script: """
-            source \(Shell.quote(Paths.sdp.path))/qnxsdp-env.sh >/dev/null
-            cd \(Shell.quote(source.path))
-            make BUILD=\(Shell.quote(binaries.path))
-            """)
-    }
-
     private func waitUntilReady(_ target: TargetConfig, targets: TargetsModel) async throws {
         if targets.runtime(target).state == .ready { return }
         if !targets.runtime(target).state.isRunning { targets.start(target) }
@@ -433,14 +413,4 @@ final class RealtimeModel: ConsoleSink {
         }
     }
 
-    private func upload(to target: TargetConfig) async throws {
-        try await ContainerRunner.stream("/usr/bin/ssh", target.sshArguments("mkdir -p qmora/bin", shared: true),
-                                         title: "Creating qmora/bin on the target", into: self)
-        for name in ["qmora-rt", "qmora-load"] {
-            let file = Paths.agent.appending(path: "aarch64le/\(name)")
-            try await ContainerRunner.stream("/usr/bin/ssh",
-                                             target.sshArguments("cat > qmora/bin/\(name) && chmod +x qmora/bin/\(name)", shared: true),
-                                             title: "Copying \(name)", input: file, into: self)
-        }
-    }
 }

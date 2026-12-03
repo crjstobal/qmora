@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The five areas of the app, shown in the sidebar.
 enum Area: String, CaseIterable, Identifiable {
-    case setup, targets, projects, code, realtime, ai
+    case setup, targets, projects, code, realtime, resilience, ai
 
     var id: String { rawValue }
 
@@ -13,6 +13,7 @@ enum Area: String, CaseIterable, Identifiable {
         case .projects: "Projects"
         case .code: "Code"
         case .realtime: "Real-time"
+        case .resilience: "Resilience"
         case .ai: "AI Assistants"
         }
     }
@@ -24,6 +25,7 @@ enum Area: String, CaseIterable, Identifiable {
         case .projects: "hammer"
         case .code: "chevron.left.forwardslash.chevron.right"
         case .realtime: "waveform.path.ecg"
+        case .resilience: "bolt.heart"
         case .ai: "sparkles"
         }
     }
@@ -60,6 +62,7 @@ struct RootView: View {
         case .realtime: RealtimeView()
         case .code: CodeView()
         case .ai: AIView()
+        case .resilience: ResilienceView()
         default: ComingSoonView(area: area)
         }
     }

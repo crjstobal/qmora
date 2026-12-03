@@ -1,0 +1,85 @@
+/*
+ * qmora-reader: the client in qMora's Resilience demo. Reads /dev/qmora-sensor every
+ * 20 ms, like an application that depends on a driver, and reports what it sees:
+ *
+ *   H ok=50 err=0 pid=1234 value=21.53      every 250 ms: reads that worked and failed
+ *   D t_ms=8125 error=No such file or directory      the driver stopped answering
+ *   U t_ms=8164 down_ms=39 failed=2 pid=1301          it answers again (maybe a new pid)
+ *
+ * Usage: qmora-reader [-i interval_ms]
+ */
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+#define DEVICE "/dev/qmora-sensor"
+
+static double now_ms(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1000.0 + t.tv_nsec / 1e6;
+}
+
+/* One read of the sensor. Returns 0 and fills pid/value, or an errno. */
+static int read_sensor(int *pid, double *value) {
+    int fd = open(DEVICE, O_RDONLY);
+    if (fd == -1) return errno;
+    char line[128] = { 0 };
+    ssize_t n = read(fd, line, sizeof line - 1);
+    int error = n <= 0 ? (n == 0 ? EIO : errno) : 0;
+    close(fd);
+    if (error) return error;
+    if (sscanf(line, "value=%lf pid=%d", value, pid) != 2) return EIO;
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    int interval_ms = 20;
+    int opt;
+    while ((opt = getopt(argc, argv, "i:")) != -1) {
+        if (opt == 'i') interval_ms = atoi(optarg);
+    }
+    if (interval_ms < 1) interval_ms = 1;
+
+    double start = now_ms(), last_report = start, down_since = 0;
+    int ok = 0, failed = 0, failed_while_down = 0, pid = 0;
+    double value = 0;
+    int down = 0;
+
+    for (;;) {
+        int sensor_pid = 0;
+        double sensor_value = 0;
+        int error = read_sensor(&sensor_pid, &sensor_value);
+        double t = now_ms();
+        if (error == 0) {
+            ok++;
+            if (down) {
+                printf("U t_ms=%.0f down_ms=%.0f failed=%d pid=%d\n", t - start, t - down_since, failed_while_down, sensor_pid);
+                down = 0;
+            }
+            pid = sensor_pid;
+            value = sensor_value;
+        } else {
+            failed++;
+            if (!down) {
+                down = 1;
+                down_since = t;
+                failed_while_down = 0;
+                printf("D t_ms=%.0f error=%s\n", t - start, strerror(error));
+            }
+            failed_while_down++;
+        }
+        if (t - last_report >= 250) {
+            printf("H ok=%d err=%d pid=%d value=%.2f\n", ok, failed, down ? 0 : pid, value);
+            ok = failed = 0;
+            last_report = t;
+        }
+        /* If SSH went away, stdout is gone: stop instead of running forever. */
+        if (fflush(stdout) == EOF) return 0;
+        usleep(interval_ms * 1000);
+    }
+}

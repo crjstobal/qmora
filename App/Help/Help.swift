@@ -8,6 +8,7 @@ enum HelpTopic: String, Identifiable {
     case realtime, responseLatency, controlPriority, cpuLoad, threadTable, emulationTiming, experiment
     case code, qnxAPIs, samples
     case aiAssistants, mcp, docsIndex, skill
+    case resilience, crash, ham, microkernel
 
     var id: String { rawValue }
 
@@ -41,6 +42,10 @@ enum HelpTopic: String, Identifiable {
         case .mcp: "The MCP server"
         case .docsIndex: "The documentation index"
         case .skill: "The skill"
+        case .resilience: "Resilience"
+        case .crash: "Crashing the driver"
+        case .ham: "The High Availability Manager"
+        case .microkernel: "Why the rest keeps running"
         }
     }
 
@@ -94,6 +99,47 @@ enum HelpTopic: String, Identifiable {
             Pi 4 or 5 with the QNX Quick Start image, works the same way over the network: \
             qMora connects with SSH, copies programs and runs them. Only Start and Stop are \
             different, because you power the board yourself.
+            """
+        case .resilience:
+            """
+            QNX is built so that one failing part does not take the machine down. This demo \
+            shows it with a real QNX driver:
+
+            • **qmora-sensor** is a driver: a resource manager serving `/dev/qmora-sensor`.
+            • **qmora-reader** is an application reading it 50 times a second.
+            • **ham**, QNX's High Availability Manager, watches the driver.
+
+            Crash the driver and watch three things: the application notices for a moment, the \
+            driver comes back as a new process, and nothing else on the system restarts.
+            """
+        case .crash:
+            """
+            **Crash the Driver** sends the driver `SIGSEGV`, the signal a program gets when it \
+            touches memory it should not: the most common way real drivers crash.
+
+            On QNX that kills one process. The application's reads fail (the path disappears) \
+            until the driver is back. The chart shows reads per quarter of a second: green \
+            worked, red failed.
+            """
+        case .ham:
+            """
+            **ham** is QNX's High Availability Manager, part of the QNX SDP. You give it rules \
+            made of an *entity* (a process), a *condition* (it died) and *actions* (restart it, \
+            run a command, wait for a path to come back). `qmora-guard` sets one such rule with \
+            the `libham` API: `ham_attach`, `ham_condition(CONDDEATH)`, `ham_action_restart`.
+
+            ham is itself watched by a Guardian process, so the watcher is watched too. Turn it \
+            off to see the difference: the driver stays dead until someone starts it by hand.
+            """
+        case .microkernel:
+            """
+            QNX's kernel (procnto) only does scheduling, message passing and memory protection. \
+            The disk driver, the network stack, pipes, the log and SSH are separate processes \
+            that talk through messages, each in its own protected memory.
+
+            That is why a crashing driver cannot corrupt them: they keep the same process ID \
+            (shown here, live from `pidin`), so they never restarted. Only the crashed driver \
+            gets a new one.
             """
         case .aiAssistants:
             """
