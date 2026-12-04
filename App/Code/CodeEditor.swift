@@ -16,19 +16,30 @@ struct CodeEditor: View {
     @Binding var jumpToLine: Int?
     /// From Settings; passing it makes SwiftUI update the editor when it changes.
     var fontSize: Double = 13
+    /// Headers of the QNX SDP open read-only.
+    var isEditable = true
+    /// clangd for the project, when it runs.
+    var session: ClangdSession?
 
     @State private var state = SourceEditorState(cursorPositions: [CursorPosition(line: 1, column: 1)])
     @State private var jumper = EditorJumper()
     @State private var highlighter: QNXHighlighter
+    @State private var bridge: ClangdBridge
     @Environment(\.colorScheme) private var colorScheme
 
-    init(text: Binding<String>, file: URL, jumpToLine: Binding<Int?>, fontSize: Double = 13) {
+    init(text: Binding<String>, file: URL, jumpToLine: Binding<Int?>, fontSize: Double = 13,
+         isEditable: Bool = true, session: ClangdSession? = nil, onOpenLocation: @escaping (URL, Int) -> Void = { _, _ in }) {
         _text = text
         self.file = file
         _jumpToLine = jumpToLine
         self.fontSize = fontSize
+        self.isEditable = isEditable
+        self.session = session
         _highlighter = State(initialValue: QNXHighlighter(kind: .init(file: file)))
+        _bridge = State(initialValue: ClangdBridge(file: file, session: session, onOpen: onOpenLocation))
     }
+
+    private var usesClangd: Bool { session != nil && FileNode.isSource(file) }
 
     private var language: CodeLanguage {
         switch file.pathExtension.lowercased() {
@@ -49,15 +60,22 @@ struct CodeEditor: View {
                                   font: .monospacedSystemFont(ofSize: fontSize, weight: .regular),
                                   lineHeightMultiple: 1.25,
                                   wrapLines: false),
-                behavior: .init(indentOption: .spaces(count: 4)),
-                peripherals: .init(showMinimap: true)
+                behavior: .init(isEditable: isEditable, indentOption: .spaces(count: 4)),
+                peripherals: .init(showMinimap: true, codeSuggestionTriggerCharacters: [".", ">", ":"])
             ),
             state: $state,
             highlightProviders: [highlighter, TreeSitterClient()],
-            coordinators: [jumper]
+            coordinators: usesClangd ? [jumper, bridge] : [jumper],
+            completionDelegate: usesClangd && isEditable ? bridge : nil,
+            jumpToDefinitionDelegate: usesClangd ? bridge : nil
         )
+        .onChange(of: isEditable ? session?.issues(for: file) ?? [] : [], initial: true) { _, issues in
+            bridge.show(issues)
+        }
+        .onDisappear { session?.close(file) }
         .onChange(of: jumpToLine, initial: true) { _, line in
             guard let line else { return }
+            jumper.onScroll = { origin in state.scrollPosition = origin }
             jumper.select(line: line)
             DispatchQueue.main.async { jumpToLine = nil }
         }
@@ -68,22 +86,43 @@ struct CodeEditor: View {
 @MainActor
 final class EditorJumper: @preconcurrency TextViewCoordinator {
     private weak var controller: TextViewController?
-    private var pending: Int?
+    /// Tells SourceEditor's state where the view scrolled to; otherwise its next update puts
+    /// the scroll back where the state last saw it.
+    var onScroll: (CGPoint) -> Void = { _ in }
 
     func prepareCoordinator(controller: TextViewController) {
         self.controller = controller
     }
 
-    func controllerDidAppear(controller: TextViewController) {
-        if let pending { self.pending = nil; select(line: pending) }
+    /// A newly opened file is not on screen or laid out yet: try again shortly, for up to 3 s.
+    func select(line: Int, attempt: Int = 0) {
+        guard let controller, controller.textView.window != nil,
+              controller.textView.layoutManager.textLineForIndex(max(line - 1, 0)) != nil else {
+            guard attempt < 30 else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+                self?.select(line: line, attempt: attempt + 1)
+            }
+            return
+        }
+        if attempt > 0 {
+            // Give the first layout pass a moment before scrolling far down.
+            DispatchQueue.main.async { [weak self] in self?.apply(line: line) }
+        } else {
+            apply(line: line)
+        }
     }
 
-    func select(line: Int) {
-        guard let controller, controller.textView.window != nil else { pending = line; return }
-        controller.setCursorPositions([CursorPosition(start: .init(line: line, column: 1),
-                                                      end: .init(line: line + 1, column: 1))],
-                                      scrollToVisible: true)
+    private func apply(line: Int) {
+        guard let controller, let position = controller.textView.layoutManager.textLineForIndex(max(line - 1, 0)) else { return }
+        controller.setCursorPositions([CursorPosition(range: position.range)])
         controller.view.window?.makeFirstResponder(controller.textView)
+        controller.textView.scrollToRange(position.range, center: true)
+        // What SourceEditor does after it scrolls, so line numbers and colours follow.
+        let clip = controller.scrollView.contentView
+        controller.scrollView.reflectScrolledClipView(clip)
+        NotificationCenter.default.post(name: NSView.frameDidChangeNotification, object: controller.textView)
+        NotificationCenter.default.post(name: NSView.boundsDidChangeNotification, object: clip)
+        onScroll(clip.bounds.origin)
     }
 }
 
@@ -196,3 +235,4 @@ final class QNXHighlighter: HighlightProviding {
         completion(.success(found.sorted { $0.range.location < $1.range.location }))
     }
 }
+

@@ -211,13 +211,17 @@ enum HelpTopic: String, Identifiable {
             """
         case .code:
             """
-            The editor colours C, C++, shell scripts and Makefiles, numbers the lines, folds \
-            blocks and finds with ⌘F. Calls specific to QNX are **in bold teal** and explained \
-            on the right (hide that panel with the button in the toolbar).
+            The editor colours C, C++, shell scripts and Makefiles, folds blocks and finds with \
+            ⌘F. Calls specific to QNX are **in bold teal** and explained on the right.
 
-            • **Save** with ⌘S. **Build** (⌘B) and **Run** (⌘R) save first.
-            • Everything is a normal folder: **Open in** hands it to any editor you have \
-            installed, and changes made there show up here.
+            In C and C++ files, **clangd** reads your code against the QNX 8.0 headers as you type:
+            • **Completions** appear while you type (or press Esc or ⌃Space).
+            • **⌘-click** a name, or ⌃⌘J, to go to its definition, even inside QNX's own headers \
+            (they open read-only).
+            • **Errors and warnings** are underlined and listed under the code.
+
+            **Save** with ⌘S. **Build** (⌘B) and **Run** (⌘R) save first. **Open in** hands the \
+            folder to any editor you have installed.
             """
         case .qnxAPIs:
             """

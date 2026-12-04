@@ -21,12 +21,17 @@ struct ProjectsView: View {
     @State private var saveError: String?
     @State private var showInspector = true
     @State private var showOutput = true
+    @State private var showIssues = true
+    /// clangd for the selected project.
+    @State private var clangd: ClangdSession?
     @AppStorage("projectsOutputHeight") private var outputHeight = 170.0
     /// Read here so the editor redraws when the size changes in Settings.
     @AppStorage(Preferences.editorFontSizeKey) private var editorFontSize = 13.0
 
     private var project: Project? { model.projects.first { $0.id == model.selection } }
     private var isDirty: Bool { file != nil && text != savedText }
+    /// Files outside the projects (QNX headers reached with Go to Definition) open read-only.
+    private var isReadOnly: Bool { file.map { url in !model.projects.contains { $0.files.contains(url) } } ?? false }
 
     var body: some View {
         Group {
@@ -60,12 +65,18 @@ struct ProjectsView: View {
         .onAppear {
             model.load()
             if let id = model.selection { expanded.insert(id) }
+            startClangd()
         }
-        .onDisappear { save() }
+        .onDisappear {
+            save()
+            clangd?.stop()
+            clangd = nil
+        }
         .onChange(of: model.selection) { _, id in
             // A project chosen elsewhere (created, imported): show it, close a file from another one.
             if let id { expanded.insert(id) }
-            if let file, project?.files.contains(file) != true { close(file) }
+            if let file, project?.files.contains(file) != true, !isReadOnly { close(file) }
+            startClangd()
         }
         .task { await debugLaunch() }
         .sheet(isPresented: $isBrowsing) {
@@ -117,20 +128,22 @@ struct ProjectsView: View {
             Divider()
             List(selection: navigation) {
                 ForEach(model.projects) { project in
-                    DisclosureGroup(isExpanded: Binding(
-                        get: { expanded.contains(project.id) },
-                        set: { if $0 { expanded.insert(project.id) } else { expanded.remove(project.id) } })) {
+                    let isOpen = expanded.contains(project.id)
+                    ProjectRow(project: project, template: model.template(for: project),
+                               runtime: model.runtime(project), isExpanded: isOpen) {
+                        withAnimation(.snappy(duration: 0.2)) {
+                            if isOpen { expanded.remove(project.id) } else { expanded.insert(project.id) }
+                        }
+                    }
+                    .tag(NavItem.project(project.id))
+                    .contextMenu {
+                        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([project.folder]) }
+                        Divider()
+                        Button("Move to Trash…", role: .destructive) { confirmTrash = project }
+                    }
+                    if isOpen {
                         FileRows(nodes: FileNode.tree(project.files, in: project), projectID: project.id,
-                                 expanded: $expandedFolders)
-                    } label: {
-                        ProjectRow(project: project, template: model.template(for: project),
-                                   runtime: model.runtime(project))
-                            .tag(NavItem.project(project.id))
-                            .contextMenu {
-                                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([project.folder]) }
-                                Divider()
-                                Button("Move to Trash…", role: .destructive) { confirmTrash = project }
-                            }
+                                 depth: 1, expanded: $expandedFolders)
                     }
                 }
             }
@@ -168,9 +181,16 @@ struct ProjectsView: View {
                 VStack(spacing: 0) {
                     pathBar(project, file: file)
                     Divider()
-                    CodeEditor(text: $text, file: file, jumpToLine: $jumpToLine, fontSize: editorFontSize)
-                        .id(file)
+                    CodeEditor(text: $text, file: file, jumpToLine: $jumpToLine, fontSize: editorFontSize,
+                               isEditable: !isReadOnly, session: clangd, onOpenLocation: openLocation)
+                        // A new editor when clangd changes too: it is wired in when the editor is made.
+                        .id([file.path, clangd.map { "\(ObjectIdentifier($0).hashValue)" } ?? ""])
                         .clipped()
+                    if let clangd, !isReadOnly, !clangd.issues(for: file).isEmpty {
+                        IssueList(issues: clangd.issues(for: file), isExpanded: $showIssues) { line in
+                            jumpToLine = line
+                        }
+                    }
                 }
             } else {
                 ProjectOverview(project: project, template: model.template(for: project),
@@ -193,9 +213,17 @@ struct ProjectsView: View {
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
             .help("Back to the project's README")
-            ForEach(Array(project.relativePath(file).split(separator: "/").enumerated()), id: \.offset) { index, part in
+            let parts = displayPath(of: file, in: project)
+            ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
                 Image(systemName: "chevron.compact.right").foregroundStyle(.tertiary)
-                Text(part).fontWeight(index == project.relativePath(file).split(separator: "/").count - 1 ? .semibold : .regular)
+                Text(part).fontWeight(index == parts.count - 1 ? .semibold : .regular)
+            }
+            if isReadOnly {
+                Label("Read-only", systemImage: "lock")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(.secondary.opacity(0.12), in: .capsule)
             }
             if isDirty {
                 Text("Edited").font(.caption).foregroundStyle(.orange)
@@ -203,6 +231,7 @@ struct ProjectsView: View {
                     .background(.orange.opacity(0.12), in: .capsule)
             }
             Spacer()
+            if FileNode.isSource(file), !isReadOnly { ClangdStatus(session: clangd, issues: clangd?.issues(for: file) ?? []) }
             Button("Save", systemImage: "square.and.arrow.down") { save() }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
@@ -349,6 +378,34 @@ struct ProjectsView: View {
         }
     }
 
+    /// Go to Definition landed in another file: a file of a project, or a QNX header.
+    private func openLocation(_ url: URL, line: Int) {
+        let url = url.standardizedFileURL
+        if let match = model.projects.lazy.flatMap(\.files).first(where: { $0.standardizedFileURL == url }) {
+            navigation.wrappedValue = .file(match)
+        } else {
+            open(url)
+        }
+        // Set in the same update as the file: the new file's editor takes it when it appears.
+        jumpToLine = line
+    }
+
+    /// The path shown above the editor: inside the project, or inside the QNX SDP.
+    private func displayPath(of file: URL, in project: Project) -> [String] {
+        let include = Paths.sdp.appending(path: "target/qnx/usr/include").standardizedFileURL.path + "/"
+        let path = file.standardizedFileURL.path
+        if path.hasPrefix(include) { return ["QNX SDP 8.0"] + path.dropFirst(include.count).split(separator: "/").map(String.init) }
+        if project.files.contains(file) { return project.relativePath(file).split(separator: "/").map(String.init) }
+        return [file.lastPathComponent]
+    }
+
+    private func startClangd() {
+        guard let project else { return }
+        if clangd?.projectID == project.id { return }
+        clangd?.stop()
+        clangd = ClangdSession(project: project)
+    }
+
     private func close(_ url: URL) {
         guard file == url else { return }
         file = nil
@@ -396,6 +453,24 @@ struct ProjectsView: View {
         if let name = defaults.string(forKey: "qmoraCodeFile"),
            let url = project?.files.first(where: { $0.lastPathComponent == name }) {
             open(url)
+            // `-qmoraInjectLine "int x = nope;"`: shows a line after the includes, in memory
+            // only (the file on disk is untouched unless you edit it), to check clangd's errors.
+            if let line = defaults.string(forKey: "qmoraInjectLine") {
+                var lines = text.components(separatedBy: "\n")
+                let at = (lines.lastIndex { $0.hasPrefix("#include") } ?? 0) + 1
+                lines.insert(line, at: at)
+                text = lines.joined(separator: "\n")
+                savedText = text
+                file = nil
+                try? await Task.sleep(for: .milliseconds(50))
+                file = url
+            }
+        }
+        // `-qmoraGoTo sys/neutrino.h:775`: what ⌘-click on a QNX call does.
+        if let target = defaults.string(forKey: "qmoraGoTo"), let colon = target.lastIndex(of: ":"),
+           let line = Int(target[target.index(after: colon)...]) {
+            try? await Task.sleep(for: .seconds(1))
+            openLocation(Paths.sdp.appending(path: "target/qnx/usr/include/" + target[..<colon]), line: line)
         }
         if defaults.bool(forKey: "qmoraRunProject"), let project {
             model.buildAndRun(project, targets: targets)
@@ -404,34 +479,161 @@ struct ProjectsView: View {
     }
 }
 
+/// clangd's state above the editor, and the problems it found in the file.
+private struct ClangdStatus: View {
+    let session: ClangdSession?
+    let issues: [CodeIssue]
+
+    var body: some View {
+        let errors = issues.filter { $0.severity == .error }.count
+        let warnings = issues.filter { $0.severity == .warning }.count
+        HStack(spacing: 8) {
+            switch session?.state {
+            case .ready?:
+                if errors > 0 { Label("\(errors)", systemImage: "xmark.octagon.fill").foregroundStyle(.red) }
+                if warnings > 0 { Label("\(warnings)", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.yellow) }
+                if errors == 0 && warnings == 0 {
+                    Label("No issues", systemImage: "checkmark.circle").foregroundStyle(.secondary)
+                }
+            case .starting?:
+                ProgressView().controlSize(.mini)
+                Text("Starting clangd…").foregroundStyle(.secondary)
+            case .unavailable(let reason)?, .failed(let reason)?:
+                Label("No code intelligence", systemImage: "exclamationmark.circle")
+                    .foregroundStyle(.orange)
+                    .help(reason)
+            case nil:
+                EmptyView()
+            }
+        }
+        .font(.caption)
+        .help("clangd checks the code against the QNX 8.0 headers as you type. ⌘-click a name to go to its definition; Esc or ⌃Space for completions.")
+    }
+}
+
+/// The problems clangd found in the open file, under the editor. Click one to go there.
+private struct IssueList: View {
+    let issues: [CodeIssue]
+    @Binding var isExpanded: Bool
+    let onJump: (Int) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Divider()
+            Button {
+                withAnimation(.snappy) { isExpanded.toggle() }
+            } label: {
+                Label(issues.count == 1 ? "1 issue" : "\(issues.count) issues",
+                      systemImage: isExpanded ? "chevron.down" : "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            if isExpanded {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(issues) { issue in
+                            Button { onJump(issue.line + 1) } label: { row(issue) }
+                                .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .frame(maxHeight: min(CGFloat(issues.count) * 24 + 4, 120))
+            }
+        }
+        .background(.background.secondary)
+    }
+
+    private func row(_ issue: CodeIssue) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: issue.severity == .error ? "xmark.octagon.fill"
+                  : issue.severity == .warning ? "exclamationmark.triangle.fill" : "info.circle.fill")
+                .foregroundStyle(issue.severity == .error ? .red : issue.severity == .warning ? .yellow : .blue)
+            Text("\(issue.line + 1)")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.tertiary)
+                .frame(width: 30, alignment: .trailing)
+            Text(issue.message)
+                .font(.callout)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 3)
+        .contentShape(.rect)
+        .help(issue.message)
+    }
+}
+
 private enum NavItem: Hashable {
     case project(String)
     case file(URL)
 }
 
-/// A project's folders and files in the navigator. Files are selectable; folders fold.
+/// A disclosure arrow centred on its row, which DisclosureGroup can't do for two-line rows.
+private struct Chevron: View {
+    let isExpanded: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "chevron.right")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(.secondary)
+                .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                .frame(width: 14, height: 22)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// A project's folders and files in the navigator, drawn flat with indentation. Files are
+/// selectable; clicking a folder folds it.
 private struct FileRows: View {
     let nodes: [FileNode]
     let projectID: String
+    let depth: Int
     @Binding var expanded: Set<String>
+
+    private static let indent: CGFloat = 16
 
     var body: some View {
         ForEach(nodes) { node in
             if let children = node.children {
                 let key = projectID + "/" + node.id
-                DisclosureGroup(isExpanded: Binding(
-                    get: { expanded.contains(key) },
-                    set: { if $0 { expanded.insert(key) } else { expanded.remove(key) } })) {
-                    FileRows(nodes: children, projectID: projectID, expanded: $expanded)
-                } label: {
+                let isOpen = expanded.contains(key)
+                let toggle = {
+                    withAnimation(.snappy(duration: 0.2)) {
+                        if isOpen { expanded.remove(key) } else { expanded.insert(key) }
+                    }
+                }
+                HStack(spacing: 4) {
+                    Chevron(isExpanded: isOpen, action: toggle)
                     Label(node.name, systemImage: "folder")
+                    Spacer(minLength: 0)
+                }
+                .padding(.leading, CGFloat(depth) * Self.indent)
+                .contentShape(.rect)
+                .onTapGesture(perform: toggle)
+                if isOpen {
+                    FileRows(nodes: children, projectID: projectID, depth: depth + 1, expanded: $expanded)
                 }
             } else if let url = node.url {
-                Label(node.name, systemImage: FileNode.symbol(for: url))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .help(node.id)
-                    .tag(NavItem.file(url))
+                HStack(spacing: 4) {
+                    Color.clear.frame(width: 14, height: 1)
+                    Label(node.name, systemImage: FileNode.symbol(for: url))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .padding(.leading, CGFloat(depth) * Self.indent)
+                .help(node.id)
+                .tag(NavItem.file(url))
             }
         }
     }
@@ -443,19 +645,24 @@ private struct ProjectRow: View {
     let project: Project
     let template: ProjectTemplate?
     let runtime: ProjectRuntime
+    let isExpanded: Bool
+    let onToggle: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: template?.symbol ?? (project.isSample ? "shippingbox" : "doc.text"))
-                .font(.title3)
-                .foregroundStyle(project.isSample ? Color.orange : Color.accentColor)
-                .frame(width: 24)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(project.name).font(.headline).lineLimit(2)
-                Text(runtime.state == .idle ? (template?.title ?? (project.isSample ? "QNX sample" : project.template))
-                     : runtime.state == .building ? "Building…" : "Running…")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+        HStack(spacing: 4) {
+            Chevron(isExpanded: isExpanded, action: onToggle)
+            HStack(spacing: 10) {
+                Image(systemName: template?.symbol ?? (project.isSample ? "shippingbox" : "doc.text"))
+                    .font(.title3)
+                    .foregroundStyle(project.isSample ? Color.orange : Color.accentColor)
+                    .frame(width: 24)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(project.name).font(.headline).lineLimit(2)
+                    Text(runtime.state == .idle ? (template?.title ?? (project.isSample ? "QNX sample" : project.template))
+                         : runtime.state == .building ? "Building…" : "Running…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .padding(.vertical, 3)
