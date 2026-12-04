@@ -94,6 +94,7 @@ extension TargetRuntime.State {
 
 private struct TargetDetail: View {
     @Environment(TargetsModel.self) private var model
+    @Environment(Navigation.self) private var nav
     let target: TargetConfig
     let runtime: TargetRuntime
     let onSettings: () -> Void
@@ -104,8 +105,16 @@ private struct TargetDetail: View {
             header
             actions
             if case .failed(let reason) = runtime.state {
-                Label(reason, systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
+                HStack {
+                    Label(reason, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                    Spacer()
+                    Button("Report…") {
+                        let tail = runtime.console.suffix(25).map(\.text).joined(separator: "\n")
+                        nav.sheet = .feedback("Target \(target.name) failed: \(reason)\n\nLast console lines:\n\(tail)")
+                    }
+                    .help("Send this problem to qMora's developers as a GitHub issue")
+                }
             }
             vitals
             VStack(alignment: .leading, spacing: 0) {

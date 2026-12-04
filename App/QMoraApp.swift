@@ -65,6 +65,7 @@ struct QMoraApp: App {
             return
         }
         if url.host == "appearance" { Preferences.applyAppearance(); return }
+        if url.host == "feedback" { nav.sheet = .feedback(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first?.value); return }
         if url.host == "settings" { NotificationCenter.default.post(name: .qmoraOpenSettings, object: nil); return }
         if url.host == "help" { NotificationCenter.default.post(name: .qmoraOpenHelp, object: nil); return }
         // qmora://docs?q=MsgSend: what the sidebar's search field does.

@@ -84,12 +84,15 @@ enum SidebarItem: Hashable {
 /// A sheet or confirmation the sidebar or a page asks the window to show.
 enum WindowSheet: Identifiable {
     case newProject, samples, newTarget, editTarget(TargetConfig)
+    /// Send Feedback, with the error message it was opened from, if any.
+    case feedback(String?)
     var id: String {
         switch self {
         case .newProject: "newProject"
         case .samples: "samples"
         case .newTarget: "newTarget"
         case .editTarget(let target): "edit-\(target.id)"
+        case .feedback: "feedback"
         }
     }
 }

@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct SetupView: View {
+    @Environment(Navigation.self) private var nav
     /// Set by the Lab's iPhone button: scroll down to the iPhone section, then reset.
     @Binding var focusPhone: Bool
     @Environment(SetupModel.self) private var model
@@ -116,9 +117,17 @@ struct SetupView: View {
             ProgressView(value: Double(model.readyCount), total: Double(model.requiredCount))
                 .animation(.smooth, value: model.readyCount)
             if let failure = model.failure {
-                Label(failure, systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
-                    .textSelection(.enabled)
+                HStack(alignment: .top) {
+                    Label(failure, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                        .textSelection(.enabled)
+                    Spacer()
+                    Button("Report…") {
+                        let tail = model.log.suffix(25).map(\.text).joined(separator: "\n")
+                        nav.sheet = .feedback("Setup failed: \(failure)\n\nLast log lines:\n\(tail)")
+                    }
+                    .help("Send this problem to qMora's developers as a GitHub issue")
+                }
             }
             VStack(spacing: 0) {
                 ForEach(Array(model.requirements.enumerated()), id: \.element.id) { index, requirement in

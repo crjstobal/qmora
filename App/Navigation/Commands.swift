@@ -41,7 +41,8 @@ struct QMoraCommands: Commands {
             Link("QNX Sample Apps on GitLab", destination: URL(string: "https://gitlab.com/qnx")!)
             Divider()
             Link("qMora on GitHub", destination: URL(string: "https://github.com/crjstobal/qmora")!)
-            Link("Report an Issue…", destination: URL(string: "https://github.com/crjstobal/qmora/issues/new")!)
+            Button("Send Feedback…") { showMain(); nav.sheet = .feedback(nil) }
+            Link("Open Issues on GitHub", destination: URL(string: "https://github.com/\(Feedback.repository)/issues")!)
         }
     }
 

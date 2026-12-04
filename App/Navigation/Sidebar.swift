@@ -146,6 +146,16 @@ struct Sidebar: View {
     private var footer: some View {
         VStack(spacing: 2) {
             footerButton(.setup)
+            Button { nav.sheet = .feedback(nil) } label: {
+                Label("Send Feedback", systemImage: "bubble.left.and.exclamationmark.bubble.right")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .help("Report a problem, suggest an idea or ask a question; it becomes a GitHub issue")
             SettingsLink {
                 Label("Settings", systemImage: "gearshape")
                     .frame(maxWidth: .infinity, alignment: .leading)

@@ -48,6 +48,8 @@ struct RootView: View {
                     if let id = targets.selection { nav.selection = .target(id) }
                     nav.sheet = nil
                 } onCancel: { nav.sheet = nil }
+            case .feedback(let context):
+                FeedbackSheet(context: context) { nav.sheet = nil }
             case .editTarget(let target):
                 TargetSettingsSheet(mode: .edit(target)) { name, cpus, memory in
                     targets.update(target, name: name, cpus: cpus, memoryMB: memory)
