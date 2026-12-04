@@ -378,25 +378,77 @@ final class TargetsModel {
     }
 
     /// A QEMU left behind by a crash of qMora holds the SSH port and the disk: stop it.
+    /// Only a QEMU qMora started (tagged with `-name qmora-<id>`) whose qMora is gone (its parent
+    /// is now launchd) counts as left behind. A QEMU another tool started on the same image, or
+    /// one that a second copy of qMora is running, is left alone.
     nonisolated private static func killStaleQEMU(_ target: TargetConfig) {
         guard let pid = pid(of: target) else { return }
-        var name = [CChar](repeating: 0, count: 1024)
-        proc_name(pid, &name, UInt32(name.count))
-        if String(cString: name).hasPrefix("qemu") {
-            kill(pid, SIGTERM)
-            // Wait for it to let go of the disk image, or a new QEMU on it fails to start.
-            let deadline = Date().addingTimeInterval(3)
-            while kill(pid, 0) == 0 && Date() < deadline { usleep(50_000) }
+        guard let process = QEMUProcess(pid: pid), process.isTagged(target) else {
+            // Someone else's QEMU: not ours to stop, and the pid file is not ours to delete.
+            return
         }
+        guard process.parent == 1 else { return }
+        terminate(pid)
         try? FileManager.default.removeItem(at: target.pidFile)
     }
 
+    /// On quit: stop the QEMUs this copy of qMora started, and nothing else.
     nonisolated private static func killAllQEMU() {
         let folders = (try? FileManager.default.contentsOfDirectory(at: Paths.targets,
                                                                     includingPropertiesForKeys: nil)) ?? []
         for folder in folders {
-            let config = TargetConfig(id: folder.lastPathComponent, name: "", cpus: 1, memoryMB: 512, sshPort: 0)
-            killStaleQEMU(config)
+            let target = TargetConfig(id: folder.lastPathComponent, name: "", cpus: 1, memoryMB: 512, sshPort: 0)
+            guard let pid = pid(of: target), let process = QEMUProcess(pid: pid),
+                  process.isTagged(target), process.parent == getpid() else { continue }
+            terminate(pid)
+            try? FileManager.default.removeItem(at: target.pidFile)
         }
+    }
+
+    /// SIGTERM, then wait for QEMU to let go of the disk image, or a new QEMU on it fails to start.
+    nonisolated private static func terminate(_ pid: pid_t) {
+        kill(pid, SIGTERM)
+        let deadline = Date().addingTimeInterval(3)
+        while kill(pid, 0) == 0 && Date() < deadline { usleep(50_000) }
+    }
+}
+
+/// What qMora needs to know about a running process before it stops it: its parent and its
+/// command line (from the kernel, `sysctl KERN_PROCARGS2`).
+struct QEMUProcess {
+    let parent: pid_t
+    let arguments: [String]
+
+    init?(pid: pid_t) {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
+        parent = pid_t(info.pbi_ppid)
+
+        var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
+        var length = 0
+        guard sysctl(&mib, 3, nil, &length, nil, 0) == 0, length > 4 else { return nil }
+        var buffer = [UInt8](repeating: 0, count: length)
+        guard sysctl(&mib, 3, &buffer, &length, nil, 0) == 0 else { return nil }
+        // argc, the executable path, padding NULs, then argc NUL-terminated arguments.
+        let argc = Int(buffer.withUnsafeBytes { $0.load(as: Int32.self) })
+        var index = 4
+        while index < length && buffer[index] != 0 { index += 1 }
+        while index < length && buffer[index] == 0 { index += 1 }
+        var arguments: [String] = []
+        while arguments.count < argc && index < length {
+            let start = index
+            while index < length && buffer[index] != 0 { index += 1 }
+            arguments.append(String(decoding: buffer[start..<index], as: UTF8.self))
+            index += 1
+        }
+        self.arguments = arguments
+    }
+
+    var isQEMU: Bool { arguments.first.map { URL(filePath: $0).lastPathComponent.hasPrefix("qemu") } ?? false }
+
+    func isTagged(_ target: TargetConfig) -> Bool {
+        guard isQEMU, let index = arguments.firstIndex(of: "-name"), index + 1 < arguments.count else { return false }
+        return arguments[index + 1] == target.qemuTag
     }
 }

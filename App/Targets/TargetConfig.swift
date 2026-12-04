@@ -82,6 +82,9 @@ struct TargetConfig: Codable, Identifiable, Hashable, Sendable {
         Paths.usesHardwareAcceleration ? "QEMU aarch64le (hardware-accelerated)" : "QEMU aarch64le (emulated)"
     }
 
+    /// The name qMora gives this target's QEMU (`-name`), to tell its own QEMUs from others.
+    var qemuTag: String { "qmora-\(id)" }
+
     /// QEMU command line.
     /// The disk is the raw image mkqnximage writes (`disk-qemu`), not its `.vmdk` wrapper:
     /// QEMU appends a line to that 512-byte descriptor on every boot until the line pointing
@@ -98,6 +101,8 @@ struct TargetConfig: Codable, Identifiable, Hashable, Sendable {
             "-kernel", "\(output.path)/ifs.bin",
             "-display", "none", "-serial", "stdio", "-monitor", "none",
             "-pidfile", pidFile.path,
+            // Marks the process as qMora's: qMora only ever stops QEMUs that carry this tag.
+            "-name", qemuTag,
         ]
     }
 
