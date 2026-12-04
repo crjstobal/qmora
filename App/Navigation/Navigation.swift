@@ -139,9 +139,10 @@ final class Navigation {
         case "iphone": go(.setup); focusPhone = true
         case "lab": go(.realtime)
         case "projects", "code":
-            if let id = projects.selection ?? projects.projects.first?.id { selection = .project(id) }
+            // None yet: offer to make one, so ⌘2 never does nothing.
+            if let id = projects.selection ?? projects.projects.first?.id { selection = .project(id) } else { sheet = .newProject }
         case "targets":
-            if let id = targets.selection ?? targets.targets.first?.id { selection = .target(id) }
+            if let id = targets.selection ?? targets.targets.first?.id { selection = .target(id) } else { sheet = .newTarget }
         default:
             if let page = Page(rawValue: name) { go(page) }
         }

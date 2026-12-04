@@ -34,7 +34,7 @@ struct RealtimeView: View {
                 .edgeFade()
                 .onChange(of: model.windows.count) {
                     // Debug: `-qmoraRealtimeScroll YES` keeps the bottom in view, for screenshots.
-                    if UserDefaults.standard.bool(forKey: "qmoraRealtimeScroll") { proxy.scrollTo("bottom", anchor: .bottom) }
+                    if LaunchArguments.shared.bool(forKey: "qmoraRealtimeScroll") { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
                 }
             }
@@ -175,15 +175,15 @@ struct RealtimeView: View {
         let recent = model.windows.suffix(4)
         let rate = recent.isEmpty ? 0 : Double(recent.map(\.count).reduce(0, +)) / (Double(recent.count) * 0.25)
         return HStack(spacing: 12) {
-            StatTile(title: "Average response", value: phase.map { Self.format($0.averageNS) } ?? "–",
+            StatTile(title: "Average response", value: phase.map { $0.count == 0 ? "–" : Self.format($0.averageNS) } ?? "–",
                      symbol: "gauge.with.dots.needle.33percent", tint: .accentColor)
             StatTile(title: "99% respond within", value: phase?.p99 ?? "–",
                      symbol: "checkmark.seal", tint: (phase?.p99Late ?? false) ? .red : .green)
-            StatTile(title: "Worst response", value: phase.map { Self.format($0.worstNS) } ?? "–",
+            StatTile(title: "Worst response", value: phase.map { $0.count == 0 ? "never ran" : Self.format($0.worstNS) } ?? "–",
                      symbol: "exclamationmark.arrow.triangle.2.circlepath",
                      tint: (phase?.worstNS ?? 0) > RealtimeModel.periodMS * 1_000_000 ? .red : .green)
             StatTile(title: "Missed 1 ms deadline",
-                     value: phase.map { $0.count == 0 ? "–" : Self.percent($0) } ?? "–",
+                     value: phase.map { $0.events == 0 ? "–" : Self.percent($0) } ?? "–",
                      symbol: "clock.badge.exclamationmark",
                      tint: (phase?.missed ?? 0) > 0 ? .red : .green)
         }
@@ -283,14 +283,14 @@ struct RealtimeView: View {
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
                 Divider()
-                ForEach(model.phases.filter { $0.count > 0 }.suffix(8)) { phase in
+                ForEach(model.phases.filter { $0.events > 0 }.suffix(8)) { phase in
                     GridRow {
                         Text("\(phase.priority)").monospacedDigit()
                         Text(phase.load ? "On" : "Off")
-                        Text(Self.format(phase.averageNS)).monospacedDigit()
+                        Text(phase.count == 0 ? "never ran" : Self.format(phase.averageNS)).monospacedDigit()
                         Text(phase.p99).monospacedDigit()
                             .foregroundStyle(phase.p99Late ? .red : .green)
-                        Text(Self.format(phase.worstNS)).monospacedDigit()
+                        Text(phase.count == 0 ? "–" : Self.format(phase.worstNS)).monospacedDigit()
                             .foregroundStyle(phase.worstNS > RealtimeModel.periodMS * 1_000_000 ? .red : .primary)
                         Text(Self.percent(phase)).monospacedDigit()
                             .foregroundStyle(phase.missed > 0 ? .red : .primary)
@@ -370,7 +370,7 @@ struct RealtimeView: View {
     /// `--args -qmoraArea realtime -qmoraRealtimeStart YES` starts measuring on the selected
     /// target; `-qmoraRealtimeDemo YES` runs the experiment.
     private func debugLaunch() async {
-        let defaults = UserDefaults.standard
+        let defaults = LaunchArguments.shared
         let demo = defaults.bool(forKey: "qmoraRealtimeDemo")
         guard demo || defaults.bool(forKey: "qmoraRealtimeStart") else { return }
         defaults.removeObject(forKey: "qmoraRealtimeDemo")

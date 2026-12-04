@@ -241,7 +241,7 @@ struct ResilienceView: View {
     /// `--args -qmoraArea resilience -qmoraResilienceDemo YES`: start, crash twice with ham,
     /// then once without it, then start the driver by hand.
     private func debugLaunch() async {
-        guard UserDefaults.standard.bool(forKey: "qmoraResilienceDemo"), let target, !model.state.isActive else { return }
+        guard LaunchArguments.shared.bool(forKey: "qmoraResilienceDemo"), let target, !model.state.isActive else { return }
         model.start(on: target, targets: targets)
         func wait(_ seconds: Double) async { try? await Task.sleep(for: .seconds(seconds)) }
         while model.state != .running { if case .failed = model.state { return }; await wait(0.5) }

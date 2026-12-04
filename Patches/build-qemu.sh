@@ -21,9 +21,13 @@ for tool in git make ninja pkg-config "$PYTHON"; do
 done
 
 mkdir -p "$DEST/bin"
-if [ ! -d "$WORK/.git" ]; then
+# The stamp is written only after the patch applied: a clone or patch that was interrupted is
+# thrown away and done again, never built (an unpatched QEMU hangs QNX under hvf).
+if [ ! -f "$WORK/.qmora-patched" ]; then
+    rm -rf "$WORK"
     git clone --depth 1 --branch "$TAG" https://gitlab.com/qemu-project/qemu.git "$WORK"
     git -C "$WORK" apply "$HERE/qemu-11.2.0-rc3-hvf-qnx.patch"
+    touch "$WORK/.qmora-patched"
 fi
 
 mkdir -p "$WORK/build"

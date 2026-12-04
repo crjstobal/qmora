@@ -8,6 +8,43 @@ struct ConsoleLine: Identifiable {
     let style: Style
 }
 
+/// Collects console lines and publishes them at most twenty times a second: a program printing
+/// thousands of lines a second would otherwise redraw the console for each one.
+@MainActor
+struct ConsoleBatcher {
+    private var pending: [ConsoleLine] = []
+    private var nextID = 0
+    private var scheduled = false
+
+    /// Queues a line. Returns true when the caller should schedule a flush.
+    mutating func add(_ text: String, _ style: ConsoleLine.Style) -> Bool {
+        pending.append(ConsoleLine(id: nextID, text: text, style: style))
+        nextID += 1
+        defer { scheduled = true }
+        return !scheduled
+    }
+
+    /// Moves the queued lines into `lines`, keeping the last `limit`, in one change.
+    mutating func flush(into lines: inout [ConsoleLine], limit: Int) {
+        scheduled = false
+        guard !pending.isEmpty else { return }
+        var updated = lines
+        updated.append(contentsOf: pending)
+        pending.removeAll()
+        if updated.count > limit { updated.removeFirst(updated.count - limit) }
+        lines = updated
+    }
+
+    mutating func discardPending() { pending.removeAll() }
+
+    static func scheduleFlush(_ flush: @escaping @MainActor () -> Void) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(50))
+            flush()
+        }
+    }
+}
+
 /// Anything that shows a console and can take lines from a running command.
 @MainActor
 protocol ConsoleSink: AnyObject {

@@ -194,7 +194,13 @@ final class LSPConnection: @unchecked Sendable {
         guard let id else { throw Failure.stopped }
         let body = try JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": id, "method": method, "params": params])
         return try await withCheckedThrowingContinuation { continuation in
-            lock.withLock { pending[id] = continuation }
+            // clangd may have stopped since the id was taken: nothing would ever answer.
+            let stopped = lock.withLock {
+                if isStopped { return true }
+                pending[id] = continuation
+                return false
+            }
+            if stopped { continuation.resume(throwing: Failure.stopped); return }
             write(body)
         }
     }
@@ -297,6 +303,7 @@ final class ClangdSession {
     @ObservationIgnored private var connection: LSPConnection?
     @ObservationIgnored private var startup: Task<Void, Never>?
     @ObservationIgnored private var versions: [URL: Int] = [:]
+    @ObservationIgnored private var typedWhileStarting: [URL: String] = [:]
 
     init(project: Project) {
         projectID = project.id
@@ -304,14 +311,28 @@ final class ClangdSession {
     }
 
     /// clangd from Xcode or the Command Line Tools, or Homebrew's LLVM.
-    static let executable: URL? = {
+    /// Looked up off the main thread (xcrun can take a moment). Known places first; xcrun only
+    /// when developer tools are installed: on a Mac without them, /usr/bin/xcrun pops up the
+    /// "install the command line developer tools" dialog.
+    nonisolated static let executable: URL? = {
+        for path in ["/Library/Developer/CommandLineTools/usr/bin/clangd",
+                     "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clangd"]
+        where FileManager.default.isExecutableFile(atPath: path) {
+            return URL(filePath: path)
+        }
+        let select = Process()
+        select.executableURL = URL(filePath: "/usr/bin/xcode-select")
+        select.arguments = ["-p"]
+        select.standardOutput = FileHandle.nullDevice
+        select.standardError = FileHandle.nullDevice
+        let hasTools = (try? select.run()) != nil && { select.waitUntilExit(); return select.terminationStatus == 0 }()
         let xcrun = Process()
         let output = Pipe()
         xcrun.executableURL = URL(filePath: "/usr/bin/xcrun")
         xcrun.arguments = ["--find", "clangd"]
         xcrun.standardOutput = output
         xcrun.standardError = FileHandle.nullDevice
-        if (try? xcrun.run()) != nil {
+        if hasTools, (try? xcrun.run()) != nil {
             let data = output.fileHandleForReading.readDataToEndOfFile()
             xcrun.waitUntilExit()
             let path = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -329,7 +350,7 @@ final class ClangdSession {
             state = .unavailable("Install QNX SDP 8.0 in Setup: clangd reads its headers.")
             return
         }
-        guard let executable = Self.executable else {
+        guard let executable = await Task.detached(priority: .userInitiated, operation: { Self.executable }).value else {
             state = .unavailable("clangd not found. Install Xcode or the Command Line Tools (xcode-select --install).")
             return
         }
@@ -377,14 +398,19 @@ final class ClangdSession {
             await startup?.value
             guard let connection, state == .ready else { return }
             versions[url] = 1
+            // Edits made while clangd was starting: open with the text as it is now.
+            let current = typedWhileStarting.removeValue(forKey: url) ?? text
             connection.notify("textDocument/didOpen", ["textDocument": [
-                "uri": url.absoluteString, "languageId": Self.languageID(url), "version": 1, "text": text,
+                "uri": url.absoluteString, "languageId": Self.languageID(url), "version": 1, "text": current,
             ]])
         }
     }
 
     func change(_ url: URL, text: String) {
-        guard let connection, state == .ready, let version = versions[url] else { return }
+        guard let connection, state == .ready, let version = versions[url] else {
+            typedWhileStarting[url] = text
+            return
+        }
         versions[url] = version + 1
         connection.notify("textDocument/didChange", [
             "textDocument": ["uri": url.absoluteString, "version": version + 1],

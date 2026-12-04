@@ -69,7 +69,12 @@ struct Project: Codable, Identifiable, Hashable {
     }
     var readme: URL { folder.appending(path: "README.md") }
     /// Where the programs go on the target, relative to root's home folder.
-    var remoteFolder: String { "qmora/\(id)" }
+    /// Folder on the target. The id comes from the folder name, which Finder lets users change to
+    /// anything: only safe characters reach the remote shell.
+    var remoteFolder: String {
+        let safe = String(id.unicodeScalars.map { CharacterSet.alphanumerics.contains($0) && $0.isASCII || "._-".unicodeScalars.contains($0) ? Character($0) : "-" })
+        return "qmora/\(safe.isEmpty || safe.hasPrefix(".") ? "project" + safe : safe)"
+    }
 
     func save() throws {
         let encoder = JSONEncoder()
@@ -113,7 +118,7 @@ struct Project: Codable, Identifiable, Hashable {
                 || name == "CMakeLists.txt" {
                 found.append(url)
             }
-            if found.count >= 80 { break }
+            if found.count >= 400 { break }
         }
         let run = runScript
         return found.sorted {

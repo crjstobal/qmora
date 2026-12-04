@@ -15,6 +15,14 @@ struct ProjectsView: View {
     @State private var savedText = ""
     @State private var jumpToLine: Int?
     @State private var saveError: String?
+    /// The open file's date on disk when it was read or saved, to notice changes made elsewhere.
+    @State private var diskDate: Date?
+    /// The open file changed on disk while it had unsaved edits here.
+    @State private var conflict = false
+    /// The file is not UTF-8: shown as Latin-1, never written back.
+    @State private var notUTF8 = false
+    /// The file the last text change belonged to: a change that opens another file is not an edit.
+    @State private var editedFile: URL?
     @State private var showInspector = true
     @State private var showOutput = true
     @State private var showIssues = true
@@ -31,7 +39,13 @@ struct ProjectsView: View {
     private var project: Project? { model.projects.first { $0.id == model.selection } }
     private var isDirty: Bool { file != nil && text != savedText }
     /// Files outside the projects (QNX headers reached with Go to Definition) open read-only.
-    private var isReadOnly: Bool { file.map { url in !model.projects.contains { $0.files.contains(url) } } ?? false }
+    private var isReadOnly: Bool {
+        // Inside a project's folder counts, listed or not (a sample with many files lists only some).
+        notUTF8 || (file.map { url in
+            let path = url.standardizedFileURL.path
+            return !model.projects.contains { path.hasPrefix($0.folder.standardizedFileURL.path + "/") }
+        } ?? false)
+    }
 
     var body: some View {
         Group {
@@ -81,6 +95,11 @@ struct ProjectsView: View {
             clangd?.stop()
             clangd = nil
         }
+        // Like Xcode: edits are saved when qMora quits or another app comes to the front
+        // (an editor from "Open in…"), and a file changed elsewhere is read again on return.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in save() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in save() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in reloadIfChanged() }
         .onChange(of: model.selection) { _, id in
             // A project chosen elsewhere (created, imported): show it in the sidebar.
             if let id, nav.selection != .project(id), file.map({ project?.files.contains($0) }) != true {
@@ -96,6 +115,10 @@ struct ProjectsView: View {
             if let file, !FileManager.default.fileExists(atPath: file.path) { close(file) }
         }
         .task { await debugLaunch() }
+        .onChange(of: text) { old, new in
+            if let file, editedFile == file { debug.shiftBreakpoints(in: file, from: old, to: new) }
+            editedFile = file
+        }
         .task(id: text) {
             // A new file: at once. Typing: once the keys stop for a moment.
             if !qnxUses.isEmpty { try? await Task.sleep(for: .milliseconds(400)) }
@@ -121,6 +144,17 @@ struct ProjectsView: View {
         } message: {
             Text(saveError ?? "")
         }
+        .alert("\(file?.lastPathComponent ?? "The file") changed on disk", isPresented: $conflict) {
+            Button("Keep My Edits") {
+                diskDate = Self.modificationDate(file)
+                save()
+            }
+            Button("Use the Version on Disk", role: .destructive) {
+                if let file { load(file) }
+            }
+        } message: {
+            Text("Another app changed this file while it had unsaved edits in qMora.")
+        }
     }
 
     // MARK: - Following the sidebar
@@ -135,6 +169,8 @@ struct ProjectsView: View {
             nav.expandedProjects.insert(id)
         case .file(let url):
             guard let owner = model.projects.first(where: { $0.files.contains(url) }) else { return }
+            // Save first: the selection change below closes a file of another project.
+            guard url == file || save() else { return }
             model.selection = owner.id
             open(url)
         default:
@@ -417,10 +453,7 @@ struct ProjectsView: View {
 
     private func open(_ url: URL) {
         guard url != file, save() else { return }
-        let contents = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
-        text = contents
-        savedText = contents
-        file = url
+        load(url)
         // Unfold the project and the folders down to the file, so it shows as selected.
         if let owner = model.projects.first(where: { $0.files.contains(url) }) {
             if nav.selection != .file(url) { nav.selection = .file(url) }
@@ -431,6 +464,36 @@ struct ProjectsView: View {
                 nav.expandedFolders.insert(owner.id + "/" + path)
             }
         }
+    }
+
+    /// Reads a file into the editor. A file that is not UTF-8 shows as Latin-1, read-only: an
+    /// editable empty buffer would let one keystroke and a save wipe it.
+    private func load(_ url: URL) {
+        var contents = ""
+        notUTF8 = false
+        if let data = try? Data(contentsOf: url) {
+            if let utf8 = String(data: data, encoding: .utf8) {
+                contents = utf8
+            } else {
+                contents = String(data: data, encoding: .isoLatin1) ?? ""
+                notUTF8 = true
+            }
+        }
+        text = contents
+        savedText = contents
+        file = url
+        diskDate = Self.modificationDate(url)
+    }
+
+    private static func modificationDate(_ url: URL?) -> Date? {
+        guard let url else { return nil }
+        return (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+    }
+
+    /// Back in qMora: a file changed elsewhere is read again, unless it has edits here.
+    private func reloadIfChanged() {
+        guard let file, let date = Self.modificationDate(file), date != diskDate else { return }
+        if isDirty { conflict = true } else { load(file) }
     }
 
     /// Go to Definition landed in another file: a file of a project, or a QNX header.
@@ -466,15 +529,22 @@ struct ProjectsView: View {
         file = nil
         text = ""
         savedText = ""
+        diskDate = nil
+        notUTF8 = false
     }
 
     /// Writes the open file if it changed. Returns false if that failed, so callers can stop.
     @discardableResult
     private func save() -> Bool {
-        guard isDirty, let file else { return true }
+        guard isDirty, let file, !notUTF8 else { return true }
+        if let date = Self.modificationDate(file), let diskDate, date != diskDate {
+            conflict = true
+            return false
+        }
         do {
             try text.write(to: file, atomically: true, encoding: .utf8)
             savedText = text
+            diskDate = Self.modificationDate(file)
             return true
         } catch {
             saveError = error.localizedDescription
@@ -486,7 +556,7 @@ struct ProjectsView: View {
     /// `-qmoraCodeFile server.c` opens that file of the selected project.
     private func debugLaunch() async {
         #if DEBUG
-        let defaults = UserDefaults.standard
+        let defaults = LaunchArguments.shared
         if let templateID = defaults.string(forKey: "qmoraNewProject"),
            let template = model.templates.first(where: { $0.id == templateID }) {
             if let existing = model.projects.first(where: { $0.template == templateID }) {

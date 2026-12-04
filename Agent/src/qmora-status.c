@@ -97,14 +97,27 @@ static const char *policy_name(unsigned policy) {
     }
 }
 
-/* Writes s as a JSON string, escaping what JSON requires. */
+/* Length of the valid UTF-8 sequence starting at s, or 0 if it is not one. */
+static int utf8_length(const unsigned char *s) {
+    int length = s[0] >= 0xF5 ? 0 : s[0] >= 0xF0 ? 4 : s[0] >= 0xE0 ? 3 : s[0] >= 0xC2 ? 2 : 0;
+    for (int i = 1; i < length; i++) if ((s[i] & 0xC0) != 0x80) return 0;
+    return length;
+}
+
+/* Writes s as a JSON string, escaping what JSON requires. A byte that is not valid UTF-8
+ * becomes U+FFFD: one odd thread name must not make the phone reject the whole document. */
 static void json_string(Buffer *out, const char *s) {
     bprintf(out, "\"");
-    for (; *s; s++) {
-        unsigned char c = (unsigned char)*s;
-        if (c == '"' || c == '\\') bprintf(out, "\\%c", c);
-        else if (c < 0x20) bprintf(out, "\\u%04x", c);
-        else bprintf(out, "%c", c);
+    for (const unsigned char *p = (const unsigned char *)s; *p;) {
+        unsigned char c = *p;
+        if (c == '"' || c == '\\') { bprintf(out, "\\%c", c); p++; }
+        else if (c < 0x20) { bprintf(out, "\\u%04x", c); p++; }
+        else if (c < 0x80) { bprintf(out, "%c", c); p++; }
+        else {
+            int length = utf8_length(p);
+            if (length == 0) { bprintf(out, "\\ufffd"); p++; }
+            else { bprintf(out, "%.*s", length, (const char *)p); p += length; }
+        }
     }
     bprintf(out, "\"");
 }
@@ -372,8 +385,10 @@ int main(int argc, char **argv) {
     for (;;) {
         int client = accept(server, NULL, NULL);
         if (client == -1) { if (errno == EINTR) continue; perror("qmora-status: accept"); return 1; }
+        /* A client that stops reading must not block the server for everyone else. */
         struct timeval timeout = { 2, 0 };
         setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout);
+        setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof timeout);
         respond(client);
         close(client);
     }

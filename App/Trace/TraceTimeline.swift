@@ -46,7 +46,7 @@ struct TraceTimeline: View {
     /// The view's frame in the window, for the trackpad monitor; read in body so it redraws.
     @State private var frame: CGRect = .zero
 
-    static let labelWidth: CGFloat = 230
+    nonisolated static let labelWidth: CGFloat = 230
     static let axisHeight: CGFloat = 26
     static let cpuRowHeight: CGFloat = 30
     static let threadRowHeight: CGFloat = 20
@@ -307,9 +307,22 @@ struct TraceTimeline: View {
         for (index, row) in rows.enumerated() { if case .thread(let key) = row.kind { rowIndex[key] = index } }
         let lower = window.lowerBound, upper = window.upperBound
         // Arrows only when they can be told apart: fewer than one per 6 points of width.
-        let visible = trace.messages.filter {
-            trace.seconds($0.sent) <= upper && trace.seconds($0.received) >= lower
-                && rowIndex[$0.from] != nil && rowIndex[$0.to] != nil && $0.from != $0.to
+        // Messages are in receive order: start at the first received in the window (binary
+        // search) and stop a second past its end, instead of filtering the whole trace each frame.
+        let messages = trace.messages
+        var low = 0, high = messages.count
+        while low < high {
+            let mid = (low + high) / 2
+            if trace.seconds(messages[mid].received) < lower { low = mid + 1 } else { high = mid }
+        }
+        var visible: [TraceMessage] = []
+        for message in messages[low...] {
+            let received = trace.seconds(message.received)
+            if received > upper + 1 { break }
+            guard trace.seconds(message.sent) <= upper, rowIndex[message.from] != nil,
+                  rowIndex[message.to] != nil, message.from != message.to else { continue }
+            visible.append(message)
+            if CGFloat(visible.count) * 6 > g.plotWidth { return }
         }
         guard !visible.isEmpty, CGFloat(visible.count) * 6 <= g.plotWidth else { return }
         for message in visible {

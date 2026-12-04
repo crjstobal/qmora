@@ -93,7 +93,7 @@ final class ResilienceModel: ConsoleSink {
                 state = .preparing("Waiting for \(target.name)…")
                 try await waitUntilReady(target, targets: targets)
                 state = .preparing("Copying the driver, the reader and ham to \(target.name)…")
-                await target.openSharedConnection()
+                await target.openSharedConnection(for: "resilience")
                 try await AgentPrograms.upload(try Self.uploads(), to: target, into: self)
                 state = .preparing("Starting ham and the driver…")
                 try await run("""
@@ -125,8 +125,7 @@ final class ResilienceModel: ConsoleSink {
             let script = "cd \(AgentPrograms.remoteFolder); export LD_LIBRARY_PATH=$PWD; ./qmora-guard off; slay -f -Q qmora-sensor qmora-reader; true"
             Task.detached {
                 _ = await Shell.run("/usr/bin/ssh", target.sshArguments(script, shared: true))
-                try? await Task.sleep(for: .seconds(2))
-                await target.closeSharedConnection()
+                await target.closeSharedConnection(for: "resilience", after: .seconds(2))
             }
         }
         state = .idle

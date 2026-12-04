@@ -25,9 +25,9 @@ struct RootView: View {
         }
         .onAppear {
             if projects.projects.isEmpty { projects.load() }
-            if let name = UserDefaults.standard.string(forKey: "qmoraArea") { nav.open(name, projects: projects, targets: targets) }
+            if let name = LaunchArguments.shared.string(forKey: "qmoraArea") { nav.open(name, projects: projects, targets: targets) }
             // First launch (or `--args -qmoraWelcome YES`): the welcome.
-            if !UserDefaults.standard.bool(forKey: WelcomeSheet.seenKey) || UserDefaults.standard.bool(forKey: "qmoraWelcome") {
+            if !UserDefaults.standard.bool(forKey: WelcomeSheet.seenKey) || LaunchArguments.shared.bool(forKey: "qmoraWelcome") {
                 nav.sheet = .welcome
             }
         }

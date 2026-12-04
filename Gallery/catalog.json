@@ -8,7 +8,7 @@
       "title": "POSIX Publish/Subscribe (QPP)",
       "summary": "A resource manager that turns /dev/qpp into a publish/subscribe bus with plain open, read and write, used for vehicle signals (COVESA VSS). Starts the service, a publisher and a subscriber.",
       "category": "System & IPC",
-      "source": { "host": "github", "repo": "qnx/qnx-posix-publish-subscribe", "branch": "main" },
+      "source": { "host": "github", "repo": "qnx/qnx-posix-publish-subscribe", "branch": "main", "commit": "b5ca892f37464bea4ff88db3fdbbb2cc651da6a8" },
       "languages": ["C"],
       "needs": [],
       "status": "runs",
@@ -27,7 +27,7 @@
       "title": "eventfd Shim: a Linux call on QNX",
       "summary": "Ports Linux's eventfd to QNX with a small library and a resource manager behind it: the way to bring Linux-only system calls over.",
       "category": "System & IPC",
-      "source": { "host": "gitlab", "repo": "qnx/projects/shim-demo", "branch": "main" },
+      "source": { "host": "gitlab", "repo": "qnx/projects/shim-demo", "branch": "main", "commit": "5be2cd24780f51a83de24b0036bc875a73ffab2e" },
       "languages": ["C"],
       "needs": [],
       "status": "runs",
@@ -46,7 +46,7 @@
       "title": "Data Transfer",
       "summary": "A sender and a receiver exchanging a string and a C struct over TCP sockets, between QNX and any other machine. Here both run on the target.",
       "category": "Start here",
-      "source": { "host": "gitlab", "repo": "qnx/projects/data-transfer-sample", "branch": "main" },
+      "source": { "host": "gitlab", "repo": "qnx/projects/data-transfer-sample", "branch": "main", "commit": "b04fb6a59b5f66c3f01481c59cf7d0e8f68acf54" },
       "languages": ["C", "Python"],
       "needs": [],
       "status": "runs",
@@ -61,7 +61,7 @@
       "title": "Mandelbrot Explorer",
       "summary": "Zooms into the Mandelbrot set, drawn with 24-bit colour characters in the terminal. Runs in a Terminal window connected to the target.",
       "category": "Start here",
-      "source": { "host": "gitlab", "repo": "qnx/projects/mandelbrot", "branch": "main" },
+      "source": { "host": "gitlab", "repo": "qnx/projects/mandelbrot", "branch": "main", "commit": "6fe686df231a5439160488e6107251ed11bb8058" },
       "languages": ["C++"],
       "needs": [],
       "status": "runs",
@@ -77,7 +77,7 @@
       "title": "Google Gemini from QNX",
       "summary": "Text, image and multimodal requests to the Gemini REST API with libcurl and QNX's JSON library.",
       "category": "AI & Cloud",
-      "source": { "host": "gitlab", "repo": "qnx/projects/ai-services-rest-examples", "branch": "main" },
+      "source": { "host": "gitlab", "repo": "qnx/projects/ai-services-rest-examples", "branch": "main", "commit": "75be5b1d30c5d804c1761816a43fbb4db5e98756" },
       "languages": ["C", "Python"],
       "needs": ["internet", "apiKey"],
       "status": "builds",
@@ -89,7 +89,7 @@
       "title": "Firebase Firestore from QNX",
       "summary": "Reads and updates a Firestore document through the Firebase REST API, with username and password sign-in.",
       "category": "AI & Cloud",
-      "source": { "host": "gitlab", "repo": "qnx/projects/cloud-storage-examples", "branch": "main" },
+      "source": { "host": "gitlab", "repo": "qnx/projects/cloud-storage-examples", "branch": "main", "commit": "6e42f5d3436ec9b9de77cd4532d1b372daa1db85" },
       "languages": ["C", "Python"],
       "needs": ["internet", "account"],
       "status": "builds",
@@ -101,7 +101,7 @@
       "title": "PyTorch Image Classifier",
       "summary": "Loads a classifier model with PyTorch Mobile and runs inference on QNX.",
       "category": "AI & Cloud",
-      "source": { "host": "gitlab", "repo": "qnx/projects/pytorch_classifier_example", "branch": "main" },
+      "source": { "host": "gitlab", "repo": "qnx/projects/pytorch_classifier_example", "branch": "main", "commit": "3e3443c09877822813a10f1ec65ebff26fc64cc7" },
       "languages": ["C++", "Python"],
       "needs": ["extraPackages"],
       "status": "guide"
@@ -111,7 +111,7 @@
       "title": "AI Camera App",
       "summary": "TensorFlow Lite inference on live frames from the QNX Sensor Framework.",
       "category": "AI & Cloud",
-      "source": { "host": "gitlab", "repo": "qnx/projects/ai-camera-app", "branch": "main" },
+      "source": { "host": "gitlab", "repo": "qnx/projects/ai-camera-app", "branch": "main", "commit": "dee4548daaf80c464270d9691b08b7adb789a537" },
       "languages": ["C++"],
       "needs": ["raspberryPi", "camera", "display", "extraPackages"],
       "status": "guide"
@@ -121,7 +121,7 @@
       "title": "Hailo Object Detection",
       "summary": "Object detection accelerated by a Hailo AI module.",
       "category": "AI & Cloud",
-      "source": { "host": "gitlab", "repo": "qnx/projects/hailo-object-detection", "branch": "main" },
+      "source": { "host": "gitlab", "repo": "qnx/projects/hailo-object-detection", "branch": "main", "commit": "f743a4a512b59b1fbe7bd02779ca796c6100891c" },
       "languages": [],
       "needs": ["raspberryPi", "camera", "display", "accelerator"],
       "status": "guide"
@@ -131,7 +131,7 @@
       "title": "AI Workshop: Hand Landmarks",
       "summary": "TensorFlow Lite hand landmark detection on a Raspberry Pi 5, plus a little ROS 2.",
       "category": "AI & Cloud",
-      "source": { "host": "github", "repo": "qnx/QNX-AI-workshop", "branch": "main" },
+      "source": { "host": "github", "repo": "qnx/QNX-AI-workshop", "branch": "main", "commit": "150112fa30dbff9aeb5ad7da0dc47d2147ee41ea" },
       "languages": ["C++"],
       "needs": ["raspberryPi", "camera", "display", "ros2"],
       "status": "guide"
@@ -141,7 +141,7 @@
       "title": "GLES2 Maze",
       "summary": "A 3D maze that shows how to use textures, vertex and fragment shaders with OpenGL ES 2.",
       "category": "Graphics & Display",
-      "source": { "host": "gitlab", "repo": "qnx/sample-apps/gles2-maze", "branch": "main" },
+      "source": { "host": "gitlab", "repo": "qnx/sample-apps/gles2-maze", "branch": "main", "commit": "385d00853d3611c91c40acd7876dc88e25ed0071" },
       "languages": ["C"],
       "needs": ["display", "gpu"],
       "status": "guide"
@@ -151,7 +151,7 @@
       "title": "Vulkan Cube",
       "summary": "The classic spinning cube rendered with Vulkan on QNX Screen.",
       "category": "Graphics & Display",
-      "source": { "host": "gitlab", "repo": "qnx/sample-apps/vkcube", "branch": "master" },
+      "source": { "host": "gitlab", "repo": "qnx/sample-apps/vkcube", "branch": "master", "commit": "b3bce0df617d66de8310a921b8ea1370ed8a8687" },
       "languages": ["C++"],
       "needs": ["display", "gpu"],
       "status": "guide"
@@ -161,7 +161,7 @@
       "title": "Quake III (Quake3e) Port",
       "summary": "A full game engine port: rendering, input and audio on QNX.",
       "category": "Graphics & Display",
-      "source": { "host": "gitlab", "repo": "qnx/projects/quake3e", "branch": "main" },
+      "source": { "host": "gitlab", "repo": "qnx/projects/quake3e", "branch": "main", "commit": "4345fcc18064735279c6b7faab7fac16c7069ab8" },
       "languages": ["C"],
       "needs": ["display", "gpu", "usb"],
       "status": "guide"
@@ -171,7 +171,7 @@
       "title": "Simple Terminal (st)",
       "summary": "The suckless terminal emulator ported to QNX Screen.",
       "category": "Graphics & Display",
-      "source": { "host": "gitlab", "repo": "qnx/projects/simple-terminal", "branch": "main" },
+      "source": { "host": "gitlab", "repo": "qnx/projects/simple-terminal", "branch": "main", "commit": "8d92de066f7420e062df174e885271387e374af6" },
       "languages": ["C"],
       "needs": ["display", "extraPackages"],
       "status": "guide"
@@ -181,7 +181,7 @@
       "title": "Frame Buffer Console",
       "summary": "A console drawn straight on a frame buffer, with no network or graphics stack needed.",
       "category": "Graphics & Display",
-      "source": { "host": "github", "repo": "qnx/frame-buffer-console", "branch": "main" },
+      "source": { "host": "github", "repo": "qnx/frame-buffer-console", "branch": "main", "commit": "0f31dcb0e51bfae970082b9afdbf350c62cc0fd3" },
       "languages": ["C"],
       "needs": ["display"],
       "status": "guide"
@@ -191,7 +191,7 @@
       "title": "USB Gamepad to Screen",
       "summary": "Reads a gamepad through the USB stack (libusbdi) and turns it into Screen input events.",
       "category": "Graphics & Display",
-      "source": { "host": "gitlab", "repo": "qnx/projects/usb-to-screen", "branch": "main" },
+      "source": { "host": "gitlab", "repo": "qnx/projects/usb-to-screen", "branch": "main", "commit": "60c5cefcd56fe653f264798afc4b58e71fdab433" },
       "languages": ["C"],
       "needs": ["display", "usb"],
       "status": "builds",
@@ -202,7 +202,7 @@
       "title": "HID Input Demo",
       "summary": "Reads keyboards, mice and gamepads through QNX's HID input stack.",
       "category": "Graphics & Display",
-      "source": { "host": "gitlab", "repo": "qnx/projects/hid-input-demo", "branch": "main" },
+      "source": { "host": "gitlab", "repo": "qnx/projects/hid-input-demo", "branch": "main", "commit": "f4c38333175e76ca0ff03a7eb068724ef471cf27" },
       "languages": ["C"],
       "needs": ["display", "usb"],
       "status": "builds",
@@ -213,7 +213,7 @@
       "title": "Camera: List Formats",
       "summary": "Lists the cameras and their formats, resolutions and frame rates with the Camera API.",
       "category": "Camera & Vision",
-      "source": { "host": "gitlab", "repo": "qnx/projects/camera-projects/applications/camera-list", "branch": "main" },
+      "source": { "host": "gitlab", "repo": "qnx/projects/camera-projects/applications/camera-list", "branch": "main", "commit": "e1e36834fafabddb4b00eceeffa63241c504314a" },
       "languages": ["C"], "needs": ["camera", "extraPackages"], "status": "guide"
     },
     {
@@ -221,7 +221,7 @@
       "title": "Camera: Frame Callbacks",
       "summary": "Receives camera frames through callbacks.",
       "category": "Camera & Vision",
-      "source": { "host": "gitlab", "repo": "qnx/projects/camera-projects/applications/camera_example1_callback", "branch": "main" },
+      "source": { "host": "gitlab", "repo": "qnx/projects/camera-projects/applications/camera_example1_callback", "branch": "main", "commit": "71bd2a6047d2c3996bd2d8edf360542286b8a244" },
       "languages": ["C"], "needs": ["camera", "extraPackages"], "status": "guide"
     },
     {
@@ -229,7 +229,7 @@
       "title": "Camera: Frame Events",
       "summary": "Receives camera frames as events instead of callbacks.",
       "category": "Camera & Vision",
-      "source": { "host": "gitlab", "repo": "qnx/projects/camera-projects/applications/camera_example2_events", "branch": "main" },
+      "source": { "host": "gitlab", "repo": "qnx/projects/camera-projects/applications/camera_example2_events", "branch": "main", "commit": "5e39f5f204546b466fd6505070e43d3c09fd0afb" },
       "languages": ["C"], "needs": ["camera", "extraPackages"], "status": "guide"
     },
     {
@@ -237,7 +237,7 @@
       "title": "Camera: Viewfinder",
       "summary": "Shows a live camera viewfinder on screen.",
       "category": "Camera & Vision",
-      "source": { "host": "gitlab", "repo": "qnx/projects/camera-projects/applications/camera_example3_viewfinder", "branch": "main" },
+      "source": { "host": "gitlab", "repo": "qnx/projects/camera-projects/applications/camera_example3_viewfinder", "branch": "main", "commit": "201051c85a7f4902652998d716d55ea12d2bdee0" },
       "languages": ["C"], "needs": ["camera", "display", "extraPackages"], "status": "guide"
     },
     {
@@ -245,7 +245,7 @@
       "title": "Camera: Record Video",
       "summary": "Records video with the Sensor Framework.",
       "category": "Camera & Vision",
-      "source": { "host": "gitlab", "repo": "qnx/projects/camera-projects/applications/camera_example4_record", "branch": "main" },
+      "source": { "host": "gitlab", "repo": "qnx/projects/camera-projects/applications/camera_example4_record", "branch": "main", "commit": "d8c5c3321c2c276e947a9246fb9ac248f125d279" },
       "languages": ["C"], "needs": ["camera", "extraPackages"], "status": "guide"
     },
     {
@@ -253,7 +253,7 @@
       "title": "Camera: Several Cameras",
       "summary": "Shows and records viewfinders from several cameras at once.",
       "category": "Camera & Vision",
-      "source": { "host": "gitlab", "repo": "qnx/projects/camera-projects/applications/camera_example5_video_group", "branch": "main" },
+      "source": { "host": "gitlab", "repo": "qnx/projects/camera-projects/applications/camera_example5_video_group", "branch": "main", "commit": "a6f14a384b7c68e95e26f12b9ec06be9fcc0e022" },
       "languages": ["C"], "needs": ["camera", "display", "extraPackages"], "status": "guide"
     },
     {
@@ -261,7 +261,7 @@
       "title": "Camera: EGL Viewfinder",
       "summary": "Draws the camera viewfinder with EGL and OpenGL ES.",
       "category": "Camera & Vision",
-      "source": { "host": "gitlab", "repo": "qnx/projects/camera-projects/applications/camera_example6_egl_viewfinder", "branch": "main" },
+      "source": { "host": "gitlab", "repo": "qnx/projects/camera-projects/applications/camera_example6_egl_viewfinder", "branch": "main", "commit": "74450a1fde0a0ffa17a601abe7254ce510ea0568" },
       "languages": ["C"], "needs": ["camera", "display", "gpu", "extraPackages"], "status": "guide"
     },
     {
@@ -269,7 +269,7 @@
       "title": "Camera: GTK Viewfinder",
       "summary": "A camera viewfinder inside a GTK application.",
       "category": "Camera & Vision",
-      "source": { "host": "gitlab", "repo": "qnx/projects/camera-projects/applications/camera_example7_gtk_viewfinder", "branch": "main" },
+      "source": { "host": "gitlab", "repo": "qnx/projects/camera-projects/applications/camera_example7_gtk_viewfinder", "branch": "main", "commit": "acf7b43f3dd14f84328f1e981818eaa2955b248a" },
       "languages": ["C"], "needs": ["camera", "display", "extraPackages"], "status": "guide"
     },
     {
@@ -277,7 +277,7 @@
       "title": "Camera: Dump Frames",
       "summary": "Saves raw camera frames to files.",
       "category": "Camera & Vision",
-      "source": { "host": "gitlab", "repo": "qnx/projects/camera-projects/applications/camera-dump-frame", "branch": "main" },
+      "source": { "host": "gitlab", "repo": "qnx/projects/camera-projects/applications/camera-dump-frame", "branch": "main", "commit": "35b81c27af656e3161fe65434836adc56a060c24" },
       "languages": ["C"], "needs": ["camera", "extraPackages"], "status": "guide"
     },
     {
@@ -285,7 +285,7 @@
       "title": "Camera: Manual Exposure",
       "summary": "Controls the camera's exposure by hand.",
       "category": "Camera & Vision",
-      "source": { "host": "gitlab", "repo": "qnx/projects/camera-projects/applications/camera-manual-exposure", "branch": "main" },
+      "source": { "host": "gitlab", "repo": "qnx/projects/camera-projects/applications/camera-manual-exposure", "branch": "main", "commit": "9ef23d38b27e94709dd2629061698a495772348b" },
       "languages": ["C"], "needs": ["camera", "extraPackages"], "status": "guide"
     },
     {
@@ -293,7 +293,7 @@
       "title": "Camera: MJPEG Webcam",
       "summary": "Decodes and displays JPEG frames from a USB webcam.",
       "category": "Camera & Vision",
-      "source": { "host": "gitlab", "repo": "qnx/projects/camera-projects/applications/mjpeg_example", "branch": "main" },
+      "source": { "host": "gitlab", "repo": "qnx/projects/camera-projects/applications/mjpeg_example", "branch": "main", "commit": "3642b806450dc3008e9fd1a15e0738703d386725" },
       "languages": ["C"], "needs": ["camera", "usb", "display", "extraPackages"], "status": "guide"
     },
     {
@@ -301,7 +301,7 @@
       "title": "Camera: Debayer on Pi 4",
       "summary": "Applies ISP tuning to Bayer data from Camera Module 3 on a Raspberry Pi 4.",
       "category": "Camera & Vision",
-      "source": { "host": "gitlab", "repo": "qnx/projects/camera-projects/applications/rpi4-debayer-example", "branch": "main" },
+      "source": { "host": "gitlab", "repo": "qnx/projects/camera-projects/applications/rpi4-debayer-example", "branch": "main", "commit": "b89ebfdf9b2c491343a25ea1fffb3b615ea19730" },
       "languages": ["C"], "needs": ["raspberryPi", "camera", "display", "extraPackages"], "status": "guide"
     },
     {
@@ -309,7 +309,7 @@
       "title": "Fake Touch Driver",
       "summary": "A touchscreen driver that generates touches by itself: a starting point for real input drivers.",
       "category": "Drivers",
-      "source": { "host": "gitlab", "repo": "qnx/projects/drivers/mtouch-fake", "branch": "main" },
+      "source": { "host": "gitlab", "repo": "qnx/projects/drivers/mtouch-fake", "branch": "main", "commit": "738af946f16162092b43041156bc37863cef1c44" },
       "languages": ["C"],
       "needs": ["display"],
       "status": "builds",
@@ -320,7 +320,7 @@
       "title": "SocketCAN for io-sock",
       "summary": "Linux's SocketCAN implemented as a module of QNX's network stack (experimental).",
       "category": "Drivers",
-      "source": { "host": "github", "repo": "qnx/socketcan", "branch": "main" },
+      "source": { "host": "github", "repo": "qnx/socketcan", "branch": "main", "commit": "6e86ea4be4584887acf8bdb5f870956e43448bdc" },
       "languages": ["C"],
       "needs": ["canBus"],
       "status": "builds",
@@ -331,7 +331,7 @@
       "title": "CAN Driver (MCP2515)",
       "summary": "A CAN bus driver for the MCP2515 controller over SPI.",
       "category": "Drivers",
-      "source": { "host": "gitlab", "repo": "qnx/projects/drivers/can-mcp2515", "branch": "main" },
+      "source": { "host": "gitlab", "repo": "qnx/projects/drivers/can-mcp2515", "branch": "main", "commit": "0fd11af0919c747bb00ad853957345d4d9b4f397" },
       "languages": ["C"], "needs": ["raspberryPi", "canBus"], "status": "guide"
     },
     {
@@ -339,7 +339,7 @@
       "title": "USB Ethernet Driver (ure)",
       "summary": "A network driver for Realtek USB Ethernet adapters, ported to io-sock.",
       "category": "Drivers",
-      "source": { "host": "gitlab", "repo": "qnx/projects/drivers/ure", "branch": "main" },
+      "source": { "host": "gitlab", "repo": "qnx/projects/drivers/ure", "branch": "main", "commit": "a15cc26c536e11cd3ee45f3a8747cb60c5d15fae" },
       "languages": ["C"], "needs": ["raspberryPi", "usb"], "status": "guide"
     },
     {
@@ -347,7 +347,7 @@
       "title": "Raspberry Pi Mailbox",
       "summary": "Talks to the Raspberry Pi's VideoCore firmware through its mailbox interface.",
       "category": "Drivers",
-      "source": { "host": "gitlab", "repo": "qnx/projects/rpi-mailbox", "branch": "main" },
+      "source": { "host": "gitlab", "repo": "qnx/projects/rpi-mailbox", "branch": "main", "commit": "dd9ed5928da2553f43350136244b38ba3857f95d" },
       "languages": ["C"],
       "needs": ["raspberryPi"],
       "status": "builds",
@@ -358,7 +358,7 @@
       "title": "Raspberry Pi Thermal",
       "summary": "Reads the Raspberry Pi's temperature through the firmware mailbox.",
       "category": "Drivers",
-      "source": { "host": "gitlab", "repo": "qnx/projects/rpi-thermal", "branch": "main" },
+      "source": { "host": "gitlab", "repo": "qnx/projects/rpi-thermal", "branch": "main", "commit": "20fee0c8111da21f638daaff30e0dcb48616ae40" },
       "languages": ["C"], "needs": ["raspberryPi", "extraPackages"], "status": "guide"
     },
     {
@@ -366,7 +366,7 @@
       "title": "Raspberry Pi GPIO",
       "summary": "GPIO access on Raspberry Pi 4 and 5 from QNX.",
       "category": "Drivers",
-      "source": { "host": "gitlab", "repo": "qnx/projects/rpi-gpio", "branch": "main" },
+      "source": { "host": "gitlab", "repo": "qnx/projects/rpi-gpio", "branch": "main", "commit": "880d66fe20a3111e32a86eb8339e79bc43abbf36" },
       "languages": ["C"], "needs": ["raspberryPi", "sensors"], "status": "guide"
     },
     {
@@ -374,7 +374,7 @@
       "title": "ROS 2 Workspace",
       "summary": "A workspace for building your own ROS 2 nodes for QNX.",
       "category": "Robotics & ROS 2",
-      "source": { "host": "gitlab", "repo": "qnx/projects/qnx-ros2-workspace", "branch": "main" },
+      "source": { "host": "gitlab", "repo": "qnx/projects/qnx-ros2-workspace", "branch": "main", "commit": "0f41cc644cb09c5242c91eca9d3c10c28c384aed" },
       "languages": ["C++"], "needs": ["ros2", "extraPackages"], "status": "guide"
     },
     {
@@ -382,7 +382,7 @@
       "title": "ROS 2 Multi-IMU Demo",
       "summary": "A multi-node ROS 2 system reading BNO055 motion sensors on a Raspberry Pi.",
       "category": "Robotics & ROS 2",
-      "source": { "host": "gitlab", "repo": "qnx/projects/ros2-multi-imu-demo", "branch": "main" },
+      "source": { "host": "gitlab", "repo": "qnx/projects/ros2-multi-imu-demo", "branch": "main", "commit": "5ef8da369310182a9eaab72b9727082921432056" },
       "languages": ["C++"], "needs": ["raspberryPi", "sensors", "ros2", "display"], "status": "guide"
     },
     {
@@ -390,7 +390,7 @@
       "title": "Object Avoidance Rover",
       "summary": "A rover that avoids obstacles with an Intel RealSense depth camera and ROS 2.",
       "category": "Robotics & ROS 2",
-      "source": { "host": "gitlab", "repo": "qnx/projects/object-avoidance-rover", "branch": "main" },
+      "source": { "host": "gitlab", "repo": "qnx/projects/object-avoidance-rover", "branch": "main", "commit": "31a009516f1a76599de33fe5ec98dc8c8b606c65" },
       "languages": ["C++", "Python"], "needs": ["raspberryPi", "camera", "ros2", "sensors"], "status": "guide"
     },
     {
@@ -398,7 +398,7 @@
       "title": "Robot Arm: Gamepad Control",
       "summary": "Drives the QNX robot arm demo with a gamepad over ROS 2.",
       "category": "Robotics & ROS 2",
-      "source": { "host": "gitlab", "repo": "qnx/projects/robot-arm/gamepad-control-with-ros2", "branch": "main" },
+      "source": { "host": "gitlab", "repo": "qnx/projects/robot-arm/gamepad-control-with-ros2", "branch": "main", "commit": "6cdf6be839209224d20df95660f1ef5451a3bf5a" },
       "languages": [], "needs": ["raspberryPi", "usb", "ros2"], "status": "guide"
     },
     {
@@ -406,7 +406,7 @@
       "title": "Baby Robot Arm",
       "summary": "A complete ROS 2 project for a 3D-printed 6-axis arm: servos, inverse kinematics, gamepad.",
       "category": "Robotics & ROS 2",
-      "source": { "host": "github", "repo": "qnx/Baby-Robot-Arm-with-Gamepad-Control", "branch": "main" },
+      "source": { "host": "github", "repo": "qnx/Baby-Robot-Arm-with-Gamepad-Control", "branch": "main", "commit": "5ba4ddff7fe50b12e268324459707d4efdb60918" },
       "languages": ["C++", "Python"], "needs": ["raspberryPi", "usb", "ros2", "sensors"], "status": "guide"
     },
     {
@@ -414,7 +414,7 @@
       "title": "Trilobot Robot",
       "summary": "Drives Pimoroni's Trilobot robot kit from QNX.",
       "category": "Robotics & ROS 2",
-      "source": { "host": "gitlab", "repo": "qnx/projects/trilobot", "branch": "main" },
+      "source": { "host": "gitlab", "repo": "qnx/projects/trilobot", "branch": "main", "commit": "7585f5b84872814e229019a593c380a1fa5044eb" },
       "languages": ["C"], "needs": ["raspberryPi", "sensors"], "status": "guide"
     },
     {
@@ -422,7 +422,7 @@
       "title": "Hardware Component Samples",
       "summary": "C and Python samples for common GPIO, I2C and SPI parts: LEDs, buttons, sensors, displays.",
       "category": "Raspberry Pi Hardware",
-      "source": { "host": "github", "repo": "qnx/Raspberry-Pi-Hardware-Component-Samples", "branch": "main" },
+      "source": { "host": "github", "repo": "qnx/Raspberry-Pi-Hardware-Component-Samples", "branch": "main", "commit": "fb1f9dfeeee15b5e1fbc0b986a141633ebe44775" },
       "languages": ["C", "Python"], "needs": ["raspberryPi", "sensors"], "status": "guide"
     },
     {
@@ -430,7 +430,7 @@
       "title": "Rainbow HAT",
       "summary": "Lights, display, buzzer and sensors of Pimoroni's Rainbow HAT from QNX.",
       "category": "Raspberry Pi Hardware",
-      "source": { "host": "gitlab", "repo": "qnx/projects/rainbow-hat-qnx", "branch": "main" },
+      "source": { "host": "gitlab", "repo": "qnx/projects/rainbow-hat-qnx", "branch": "main", "commit": "b17f67e07785e2ad3efa1bd3271d38a56dc532f7" },
       "languages": ["C", "Python"], "needs": ["raspberryPi", "sensors"], "status": "guide"
     },
     {
@@ -438,7 +438,7 @@
       "title": "Workshop: Traffic Lights",
       "summary": "The QNX workshop project: a traffic light controller with LEDs on GPIO.",
       "category": "Raspberry Pi Hardware",
-      "source": { "host": "gitlab", "repo": "qnx/education/event-workshops/qnx-workshop/traffic-lights", "branch": "main" },
+      "source": { "host": "gitlab", "repo": "qnx/education/event-workshops/qnx-workshop/traffic-lights", "branch": "main", "commit": "7291559ddf86a94d9227cb348a36ef62e08dc715" },
       "languages": ["C", "Python"], "needs": ["raspberryPi", "sensors"], "status": "guide"
     },
     {
@@ -446,7 +446,7 @@
       "title": "Hands-on Workshop",
       "summary": "The material of QNX's hands-on learning workshops.",
       "category": "Raspberry Pi Hardware",
-      "source": { "host": "github", "repo": "qnx/Workshop", "branch": "main" },
+      "source": { "host": "github", "repo": "qnx/Workshop", "branch": "main", "commit": "3caf877fd88d9d2447303f2d0be1b7a6b7be4cdc" },
       "languages": ["C", "Python"], "needs": ["raspberryPi", "sensors"], "status": "guide"
     },
     {
@@ -454,7 +454,7 @@
       "title": "QNX Agent Skills",
       "summary": "Skills that teach AI coding agents (Claude Code, Codex...) QNX platform facts and porting.",
       "category": "Tools & Agents",
-      "source": { "host": "github", "repo": "qnx/qnx-agent-skills", "branch": "main" },
+      "source": { "host": "github", "repo": "qnx/qnx-agent-skills", "branch": "main", "commit": "52b43f8b6178a9c564cbcdd702c82d90e3fbde42" },
       "languages": [], "needs": [], "status": "guide"
     },
     {
@@ -462,7 +462,7 @@
       "title": "Claude Code on QNX",
       "summary": "Runs Claude Code itself on a QNX target through Node.js.",
       "category": "Tools & Agents",
-      "source": { "host": "github", "repo": "qnx/claude-code-qnx", "branch": "main" },
+      "source": { "host": "github", "repo": "qnx/claude-code-qnx", "branch": "main", "commit": "5158d885d85cf247904264d5dae4eafab94f6f88" },
       "languages": ["JavaScript"], "needs": ["internet", "extraPackages"], "status": "guide"
     },
     {
@@ -470,7 +470,7 @@
       "title": "Python QNX APIs",
       "summary": "Minimal Python wrappers for the camera, Screen and GLES, implementing OpenCV-style calls.",
       "category": "Tools & Agents",
-      "source": { "host": "github", "repo": "qnx/python3-qnx-apis", "branch": "main" },
+      "source": { "host": "github", "repo": "qnx/python3-qnx-apis", "branch": "main", "commit": "dfc95c4e5d6ec1e6e2ff8c168a3b0906778b7b79" },
       "languages": ["Python"], "needs": ["camera", "display"], "status": "guide"
     }
   ]

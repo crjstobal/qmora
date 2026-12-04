@@ -46,6 +46,11 @@ struct QMoraMCP {
             let id = message["id"]
             guard let method = message["method"] as? String else { continue }  // a response: ignore
             let params = message["params"] as? [String: Any] ?? [:]
+            // The client gave up on a request (Esc in the agent): stop its build or command.
+            if method == "notifications/cancelled", let request = params["requestId"] {
+                Running.cancel(key(request))
+                continue
+            }
             // Notifications (no id) need no answer.
             guard let id else { continue }
 
@@ -74,14 +79,22 @@ struct QMoraMCP {
             case "tools/list":
                 send(result: ["resultType": "complete", "tools": Tools.definitions], id: id)
             case "tools/call":
+                // Each call runs on its own: a 15-minute build must not hold up pings, other
+                // calls or a cancellation.
                 let toolName = params["name"] as? String ?? ""
                 let arguments = params["arguments"] as? [String: Any] ?? [:]
-                let outcome = await tools.call(toolName, arguments)
-                send(result: [
-                    "resultType": "complete",
-                    "content": [["type": "text", "text": outcome.text]],
-                    "isError": outcome.isError,
-                ], id: id)
+                let requestKey = key(id)
+                let task = Task {
+                    let outcome = await tools.call(toolName, arguments)
+                    Running.finish(requestKey)
+                    guard !Task.isCancelled else { return }  // a cancelled request gets no answer
+                    send(result: [
+                        "resultType": "complete",
+                        "content": [["type": "text", "text": outcome.text]],
+                        "isError": outcome.isError,
+                    ], id: id)
+                }
+                Running.add(requestKey, task)
             default:
                 send(error: -32601, message: "Method not found: \(method)", id: id)
             }
@@ -96,14 +109,38 @@ struct QMoraMCP {
         write(["jsonrpc": "2.0", "id": id, "error": ["code": code, "message": message]])
     }
 
+    private static let outputLock = NSLock()
+
+    /// One whole message per line: calls finish on different threads, so writes take turns.
     private static func write(_ object: [String: Any]) {
         guard var data = try? JSONSerialization.data(withJSONObject: object, options: [.withoutEscapingSlashes]) else { return }
         data.append(0x0A)
-        FileHandle.standardOutput.write(data)
+        outputLock.withLock { FileHandle.standardOutput.write(data) }
     }
+
+    /// Request ids are numbers or strings; this key compares them either way.
+    static func key(_ id: Any) -> String { "\(id)" }
 
     static func log(_ text: String) {
         FileHandle.standardError.write(Data("qmora-mcp: \(text)\n".utf8))
+    }
+}
+
+/// Tool calls in progress, by request id, so they can be cancelled.
+enum Running {
+    private static let lock = NSLock()
+    private static var tasks: [String: Task<Void, Never>] = [:]
+
+    static func add(_ key: String, _ task: Task<Void, Never>) {
+        lock.withLock { tasks[key] = task }
+    }
+
+    static func finish(_ key: String) {
+        _ = lock.withLock { tasks.removeValue(forKey: key) }
+    }
+
+    static func cancel(_ key: String) {
+        lock.withLock { tasks.removeValue(forKey: key) }?.cancel()
     }
 }
 

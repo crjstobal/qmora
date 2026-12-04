@@ -70,7 +70,7 @@ enum Feedback {
         sysctlbyname("hw.model", nil, &size, nil, 0)
         var model = [CChar](repeating: 0, count: max(size, 1))
         sysctlbyname("hw.model", &model, &size, nil, 0)
-        return String(cString: model)
+        return String(decoding: model.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
     }
 
     /// GitHub's new-issue page, filled in. Long text is cut: browsers and GitHub refuse very

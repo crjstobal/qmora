@@ -15,38 +15,51 @@ struct TargetConfig: Codable, Identifiable, Hashable, Sendable {
     /// (qmora-status, port 8790 inside QNX), which qMora for iPhone reads. 8790 for the first target.
     var statusPort: Int { 8790 + sshPort - 2222 }
 
-    /// Preferences → "Let qMora for iPhone see running targets" (on unless turned off). Off, the
-    /// status port is only reachable from this Mac.
-    static var sharesWithPhone: Bool { UserDefaults.standard.object(forKey: "shareWithIPhone") as? Bool ?? true }
+    /// Preferences → "Let qMora for iPhone see running targets". Off until the user turns it on:
+    /// the status server has no password, so it stays on 127.0.0.1 unless asked.
+    static var sharesWithPhone: Bool { UserDefaults.standard.bool(forKey: "shareWithIPhone") }
 
     var folder: URL { Paths.targets.appending(path: id, directoryHint: .isDirectory) }
     var output: URL { folder.appending(path: "output", directoryHint: .isDirectory) }
     var settingsFile: URL { folder.appending(path: "target.json") }
     var pidFile: URL { folder.appending(path: "qemu.pid") }
-    /// Opens the shared connection in the background (it closes itself after two idle
-    /// minutes). Its output goes nowhere: a background ssh holding a pipe would keep readers
-    /// waiting forever.
-    func openSharedConnection() async {
+    /// Opens the shared connection in the background for `user` (a Lab page), unless one is
+    /// already up: a second `ssh -M` would not share, it would stay as a stray session. It closes
+    /// itself after two idle minutes. Its output goes nowhere: a background ssh holding a pipe
+    /// would keep readers waiting forever.
+    func openSharedConnection(for user: String) async {
+        SharedConnections.add(user, to: controlPath)
+        let check = ["-o", "ControlPath=\(controlPath)", "-O", "check", "root@127.0.0.1"]
+        if await Self.runQuietly("/usr/bin/ssh", check) == 0 { return }
         let arguments = ["-M", "-N", "-f", "-o", "ControlPersist=120", "-o", "ServerAliveInterval=5",
                          "-o", "ServerAliveCountMax=3"] + sshArguments().filter { $0 != "root@127.0.0.1" }
             .replacingConnectTimeout() + ["-o", "ControlPath=\(controlPath)", "root@127.0.0.1"]
         await Self.runQuietly("/usr/bin/ssh", arguments)
     }
 
-    func closeSharedConnection() async {
+    /// `user` is done with the shared connection. It closes when nobody else uses it: closing
+    /// ends every session on it, such as the other Lab page's measurements.
+    func closeSharedConnection(for user: String, after delay: Duration = .zero) async {
+        guard SharedConnections.remove(user, from: controlPath) else { return }
+        // Someone may have started using it again while we waited.
+        if delay > .zero {
+            try? await Task.sleep(for: delay)
+            guard SharedConnections.isUnused(controlPath) else { return }
+        }
         await Self.runQuietly("/usr/bin/ssh", ["-o", "ControlPath=\(controlPath)", "-O", "exit", "root@127.0.0.1"])
     }
 
-    private static func runQuietly(_ executable: String, _ arguments: [String]) async {
-        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+    @discardableResult
+    private static func runQuietly(_ executable: String, _ arguments: [String]) async -> Int32 {
+        await withCheckedContinuation { (done: CheckedContinuation<Int32, Never>) in
             let process = Process()
             process.executableURL = URL(fileURLWithPath: executable)
             process.arguments = arguments
             process.standardInput = FileHandle.nullDevice
             process.standardOutput = FileHandle.nullDevice
             process.standardError = FileHandle.nullDevice
-            process.terminationHandler = { _ in done.resume() }
-            do { try process.run() } catch { done.resume() }
+            process.terminationHandler = { done.resume(returning: $0.terminationStatus) }
+            do { try process.run() } catch { done.resume(returning: -1) }
         }
     }
 
@@ -124,6 +137,26 @@ struct TargetConfig: Codable, Identifiable, Hashable, Sendable {
         arguments.append("root@127.0.0.1")
         if let command { arguments.append(command) }
         return arguments
+    }
+}
+
+/// Who is using each shared SSH connection (by control socket).
+private enum SharedConnections {
+    nonisolated(unsafe) private static var users: [String: Set<String>] = [:]
+    private static let lock = NSLock()
+
+    static func add(_ user: String, to path: String) {
+        _ = lock.withLock { users[path, default: []].insert(user) }
+    }
+
+    static func isUnused(_ path: String) -> Bool { lock.withLock { users[path]?.isEmpty ?? true } }
+
+    /// Returns whether the connection is now unused.
+    static func remove(_ user: String, from path: String) -> Bool {
+        lock.withLock {
+            guard users[path]?.remove(user) != nil else { return false }
+            return users[path]?.isEmpty ?? true
+        }
     }
 }
 

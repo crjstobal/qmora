@@ -24,6 +24,9 @@ struct Sample: Decodable, Identifiable, Hashable {
         let host: String   // "gitlab" or "github"
         let repo: String   // e.g. "qnx/projects/mandelbrot"
         let branch: String
+        /// The commit qMora's recipe was written and tested against: imports use it, so a
+        /// change upstream cannot break a sample's build paths.
+        let commit: String?
     }
 
     struct Recipe: Decodable, Hashable {
@@ -121,13 +124,15 @@ struct Sample: Decodable, Identifiable, Hashable {
         URL(string: source.host == "github" ? "https://github.com/\(source.repo)" : "https://gitlab.com/\(source.repo)")!
     }
 
-    /// A tarball of the branch, from the host's plain download endpoint (no API, no rate limit).
+    /// A tarball of the pinned commit (or the branch), from the host's plain download endpoint
+    /// (no API, no rate limit).
     var archiveURL: URL {
         let name = source.repo.split(separator: "/").last.map(String.init) ?? id
+        let ref = source.commit ?? source.branch
         if source.host == "github" {
-            return URL(string: "https://codeload.github.com/\(source.repo)/tar.gz/refs/heads/\(source.branch)")!
+            return URL(string: "https://codeload.github.com/\(source.repo)/tar.gz/\(source.commit ?? "refs/heads/\(source.branch)")")!
         }
-        return URL(string: "https://gitlab.com/\(source.repo)/-/archive/\(source.branch)/\(name)-\(source.branch).tar.gz")!
+        return URL(string: "https://gitlab.com/\(source.repo)/-/archive/\(ref)/\(name)-\(ref).tar.gz")!
     }
 
     var hostName: String { source.host == "github" ? "GitHub" : "GitLab" }

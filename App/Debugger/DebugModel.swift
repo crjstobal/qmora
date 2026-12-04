@@ -53,6 +53,8 @@ final class DebugModel: ConsoleSink {
     @ObservationIgnored private var tunnel: Process?
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var gdbNumbers: [String: Int] = [:]   // "path:line" → GDB breakpoint number
+    /// Bumped for every session: records from an earlier GDB are ignored.
+    @ObservationIgnored private var sessionGeneration = 0
 
     static let agentPort = 8001
     private static let breakpointsKey = "breakpoints"
@@ -78,9 +80,11 @@ final class DebugModel: ConsoleSink {
     }
 
     func append(_ text: String, _ style: ConsoleLine.Style) {
-        console.append(ConsoleLine(id: console.count, text: text, style: style))
-        if console.count > 4000 { console.removeFirst(500) }
+        if batcher.add(text, style) { ConsoleBatcher.scheduleFlush { [weak self] in self?.flushConsole() } }
     }
+
+    @ObservationIgnored private var batcher = ConsoleBatcher()
+    private func flushConsole() { batcher.flush(into: &console, limit: 4000) }
 
     // MARK: Breakpoints
 
@@ -98,9 +102,23 @@ final class DebugModel: ConsoleSink {
             if adding {
                 try? await insert(path, line, in: session)
             } else if let number = gdbNumbers.removeValue(forKey: "\(path):\(line)") {
-                try? await session.send("-break-delete \(number)")
+                _ = try? await session.send("-break-delete \(number)")
             }
         }
+    }
+
+    /// Lines were added or removed in a file: its breakpoints below the edit move with their code.
+    func shiftBreakpoints(in file: URL, from old: String, to new: String) {
+        let path = file.standardizedFileURL.path
+        guard let lines = breakpoints[path], !lines.isEmpty else { return }
+        let delta = new.utf8.count(where: { $0 == 0x0A }) - old.utf8.count(where: { $0 == 0x0A })
+        guard delta != 0 else { return }
+        let common = zip(old.utf8, new.utf8).prefix { $0 == $1 }.count
+        let editLine = old.utf8.prefix(common).count(where: { $0 == 0x0A }) + 1
+        let moved = Set(lines.map { $0 > editLine ? max(editLine, $0 + delta) : $0 })
+        guard moved != lines else { return }
+        breakpoints[path] = moved
+        UserDefaults.standard.set(breakpoints.mapValues { Array($0) }, forKey: Self.breakpointsKey)
     }
 
     private func insert(_ path: String, _ line: Int, in session: GDBSession) async throws {
@@ -118,6 +136,7 @@ final class DebugModel: ConsoleSink {
             return
         }
         console = []
+        batcher.discardPending()
         frames = []
         variables = []
         stopReason = nil
@@ -134,8 +153,12 @@ final class DebugModel: ConsoleSink {
                 try await projects.upload(project, to: target, console: self)
 
                 state = .starting("Starting QNX's debug agent (pdebug) on \(target.name)…")
-                let pdebug = Paths.sdp.appending(path: "target/qnx/aarch64le/usr/bin/pdebug")
-                try await AgentPrograms.upload([pdebug], to: target, into: self)
+                // pdebug stays running between sessions: copy it only when it is not listening yet.
+                let listening = await Shell.run("/usr/bin/ssh", target.sshArguments("netstat -an | grep -q '[.]\(Self.agentPort) '"))
+                if !listening.succeeded {
+                    let pdebug = Paths.sdp.appending(path: "target/qnx/aarch64le/usr/bin/pdebug")
+                    try await AgentPrograms.upload([pdebug], to: target, into: self)
+                }
                 let home = await Shell.run("/usr/bin/ssh", target.sshArguments(
                     "netstat -an | grep -q '[.]\(Self.agentPort) ' || (nohup \(AgentPrograms.remoteFolder)/pdebug \(Self.agentPort) >/tmp/pdebug.log 2>&1 &); sleep 0.5; pwd"))
                 let remoteHome = home.output.split(separator: "\n").last.map(String.init) ?? "/data/home/root"
@@ -149,8 +172,13 @@ final class DebugModel: ConsoleSink {
                 try await openTunnel(to: target, from: gateway, port: port)
 
                 let binary = project.uploadList.first { $0.remote == program }?.local ?? project.buildFolder.appending(path: program)
-                let session = try GDBSession(container: container, binary: binary) { [weak self] record in
-                    Task { @MainActor in self?.handle(record) }
+                sessionGeneration += 1
+                let generation = sessionGeneration
+                let session = try GDBSession(container: container, binary: binary) { [weak model = self] record in
+                    Task { @MainActor in
+                        guard let model, model.sessionGeneration == generation else { return }
+                        model.handle(record)
+                    }
                 }
                 self.session = session
                 try await session.send("-gdb-set confirm off")
@@ -172,6 +200,7 @@ final class DebugModel: ConsoleSink {
             } catch {
                 append(error.localizedDescription, .error)
                 state = .failed(error.localizedDescription)
+                session?.terminate()
                 teardown()
             }
         }
@@ -194,17 +223,35 @@ final class DebugModel: ConsoleSink {
         session?.interrupt()
     }
 
+    /// Ends the session. The program is killed through GDB before the tunnel to pdebug closes:
+    /// closed first, `kill` would never reach the target.
     func stop() {
         task?.cancel()
-        if let session {
-            if state == .running { session.interrupt() }
-            Task {
-                try? await session.console("kill")
+        let session = self.session
+        let tunnel = self.tunnel
+        let wasRunning = state == .running
+        self.session = nil
+        self.tunnel = nil
+        sessionGeneration += 1
+        if isActive { state = .finished("Stopped") }
+        frames = []
+        variables = []
+        guard let session else { tunnel?.terminate(); return }
+        Task {
+            if wasRunning {
+                session.interrupt()
+                try? await Task.sleep(for: .milliseconds(400))
+            }
+            // If GDB does not answer within three seconds, ending it fails the pending `kill`.
+            let deadline = Task {
+                try await Task.sleep(for: .seconds(3))
                 session.terminate()
             }
+            _ = try? await session.console("kill")
+            deadline.cancel()
+            session.terminate()
+            tunnel?.terminate()
         }
-        if isActive { state = .finished("Stopped") }
-        teardown()
     }
 
     func selectFrame(_ level: Int) {
@@ -253,6 +300,7 @@ final class DebugModel: ConsoleSink {
     }
 
     private func stopped(_ values: MIValue) {
+        guard isActive else { return }
         let reason = values["reason"]?.string ?? ""
         if reason.hasPrefix("exited") {
             let code = values["exit-code"]?.string.flatMap { Int($0, radix: 8) } ?? 0

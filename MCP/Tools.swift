@@ -281,7 +281,7 @@ struct LatencySummary {
 
     init(output: String, priority: Int, load: Bool) {
         let bounds = ["10 µs", "20 µs", "50 µs", "100 µs", "200 µs", "500 µs", "1 ms", "2 ms", "5 ms", "over 5 ms"]
-        var count = 0, missed = 0, worst = 0
+        var count = 0, missed = 0, worst = 0, events = 0
         var total = 0.0
         var buckets = Array(repeating: 0, count: bounds.count)
         var perSecond: [String] = []
@@ -292,9 +292,12 @@ struct LatencySummary {
                 if kv.count == 2 { f[String(kv[0])] = String(kv[1]) }
             }
             let n = Int(f["n"] ?? "") ?? 0
+            // Events the control loop never answered are counted in miss, and e counts them all.
+            events += Int(f["e"] ?? "") ?? n
+            missed += Int(f["miss"] ?? "") ?? 0
             guard n > 0 else { perSecond.append("  no responses (the control loop did not run)"); continue }
             let avg = Int(f["avg"] ?? "") ?? 0, max = Int(f["max"] ?? "") ?? 0
-            count += n; missed += Int(f["miss"] ?? "") ?? 0; total += Double(avg * n); worst = Swift.max(worst, max)
+            count += n; total += Double(avg * n); worst = Swift.max(worst, max)
             for (i, v) in (f["b"] ?? "").split(separator: ",").compactMap({ Int($0) }).enumerated() where i < buckets.count { buckets[i] += v }
             perSecond.append("  \(n) responses, average \(Self.format(avg)), worst \(Self.format(max))")
         }
@@ -304,11 +307,12 @@ struct LatencySummary {
             for (i, v) in buckets.enumerated() { seen += v; if Double(seen) >= Double(count) * 0.99 { p99 = bounds[i]; break } }
         }
         let header = "Control loop at priority \(priority), \(load ? "with every CPU saturated by busy threads at priority 9" : "on an otherwise idle machine")."
+        let missedShare = String(format: "%.1f", Double(missed) * 100 / Double(Swift.max(events, 1)))
         let summary = count == 0
-            ? "The control loop never ran: something at a higher or equal priority kept every CPU busy."
+            ? "The control loop never ran: something at a higher or equal priority kept every CPU busy. Missed the 1 ms deadline: \(missed) of \(events) sensor events (\(missedShare)%)."
             : """
-              Responses: \(count). Average \(Self.format(Int(total / Double(count)))), 99% within \(p99), worst \(Self.format(worst)).
-              Missed the 1 ms deadline: \(missed) (\(String(format: "%.1f", Double(missed) * 100 / Double(count)))%).
+              Responses: \(count) of \(events) sensor events. Average \(Self.format(Int(total / Double(count)))), 99% within \(p99), worst \(Self.format(worst)).
+              Missed the 1 ms deadline: \(missed) (\(missedShare)% of sensor events).
               """
         text = ([header, summary, "Per second:"] + perSecond
                 + [Paths.usesHardwareAcceleration

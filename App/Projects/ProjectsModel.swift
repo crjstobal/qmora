@@ -10,16 +10,21 @@ final class ProjectRuntime: ConsoleSink {
     /// Result of the last build or run, for the header badge.
     var lastResult: (succeeded: Bool, message: String)?
     private(set) var console: [ConsoleLine] = []
-    private var nextLineID = 0
     var task: Task<Void, Never>?
+    /// The target the project's programs were started on, so Stop can end them there too.
+    var runningOn: TargetConfig?
 
     func append(_ text: String, _ style: ConsoleLine.Style) {
-        console.append(ConsoleLine(id: nextLineID, text: text, style: style))
-        nextLineID += 1
-        if console.count > 3000 { console.removeFirst(console.count - 3000) }
+        if batcher.add(text, style) { ConsoleBatcher.scheduleFlush { [weak self] in self?.flushConsole() } }
     }
 
-    func clearConsole() { console.removeAll() }
+    @ObservationIgnored private var batcher = ConsoleBatcher()
+    private func flushConsole() { batcher.flush(into: &console, limit: 3000) }
+
+    func clearConsole() {
+        batcher.discardPending()
+        console.removeAll()
+    }
 }
 
 /// All projects in ~/Developer/qMora.
@@ -128,26 +133,52 @@ final class ProjectsModel {
         }
     }
 
-    /// git clone when git is installed (no rate limits), the branch's tarball otherwise.
+    /// The pinned commit's tarball; a git clone of the branch if that fails. Each with a time
+    /// limit, so a stalled network ends in an error instead of "Downloading…" forever.
     private func download(_ sample: Sample, to destination: URL) async throws {
         let fm = FileManager.default
-        if await Shell.run("/usr/bin/xcode-select", ["-p"]).succeeded {
-            let clone = await Shell.run("/usr/bin/git", ["clone", "--depth", "1", "--branch", sample.source.branch,
-                                                         sample.pageURL.absoluteString + ".git", destination.path])
-            if clone.succeeded {
-                try? fm.removeItem(at: destination.appending(path: ".git"))
-                return
-            }
+        do {
+            try await downloadArchive(sample, to: destination)
+            return
+        } catch {
             try? fm.removeItem(at: destination)
+            guard await Shell.run("/usr/bin/xcode-select", ["-p"]).succeeded else { throw error }
         }
-        let (file, response) = try await URLSession.shared.download(from: sample.archiveURL)
+        let clone = try await Self.withTimeout(.seconds(180)) {
+            await Shell.run("/usr/bin/git", ["clone", "--depth", "1", "--branch", sample.source.branch,
+                                             sample.pageURL.absoluteString + ".git", destination.path])
+        }
+        guard clone.succeeded else {
+            try? fm.removeItem(at: destination)
+            throw InstallError.needsManualStep("Could not download \(sample.title) from \(sample.hostName). Check your connection and try again.")
+        }
+        try? fm.removeItem(at: destination.appending(path: ".git"))
+    }
+
+    private func downloadArchive(_ sample: Sample, to destination: URL) async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 30
+        configuration.timeoutIntervalForResource = 180
+        let (file, response) = try await URLSession(configuration: configuration).download(from: sample.archiveURL)
+        defer { try? FileManager.default.removeItem(at: file) }
         if let http = response as? HTTPURLResponse, http.statusCode != 200 {
             throw InstallError.needsManualStep("\(sample.hostName) answered \(http.statusCode). Try again in a minute.")
         }
         try Paths.ensure(destination)
         let result = await Shell.run("/usr/bin/tar", ["-xzf", file.path, "-C", destination.path, "--strip-components", "1"])
-        try? fm.removeItem(at: file)
         if !result.succeeded { throw InstallError.commandFailed("Unpacking \(sample.title)", result.status) }
+    }
+
+    /// Runs `work`, cancelling it (which stops its process) after `limit`.
+    private static func withTimeout<T: Sendable>(_ limit: Duration, _ work: @escaping @Sendable () async -> T) async throws -> T {
+        try await withThrowingTaskGroup(of: T?.self) { group in
+            group.addTask { await work() }
+            group.addTask { try await Task.sleep(for: limit); return nil }
+            let first = try await group.next() ?? nil
+            group.cancelAll()
+            guard let first else { throw InstallError.needsManualStep("The download took too long. Check your connection and try again.") }
+            return first
+        }
     }
 
     func setTarget(_ project: Project, to targetID: String) {
@@ -217,6 +248,8 @@ final class ProjectsModel {
                 runtime.state = .running
                 try await waitUntilReady(target, targets: targets, console: runtime)
                 try await upload(project, to: target, console: runtime)
+                runtime.runningOn = target
+                defer { runtime.runningOn = nil }
                 if project.runInTerminal == true {
                     runtime.append("$ sh run.sh   (on \(target.name), in a Terminal window: it draws on the whole screen)", .step)
                     openTerminal(running: "cd \(project.remoteFolder) && sh run.sh", on: target, title: project.name)
@@ -235,20 +268,41 @@ final class ProjectsModel {
         }
     }
 
+    /// Stops the run here and on the target: closing ssh does not end the remote programs
+    /// (nor what run.sh started in the background), and a busy program would block the next upload.
     func stop(_ project: Project) {
-        runtime(project).task?.cancel()
+        let runtime = runtime(project)
+        if let target = runtime.runningOn {
+            let names = project.uploadList.map { Shell.quote(($0.remote as NSString).lastPathComponent) }
+            Task.detached {
+                _ = await Shell.run("/usr/bin/ssh", target.sshArguments(
+                    "for p in \(names.joined(separator: " ")); do slay -f \"$p\"; done >/dev/null 2>&1; true"))
+            }
+        }
+        runtime.task?.cancel()
     }
 
     /// Builds the project in the container. `debug` rebuilds a template project without
     /// optimisation, so every line and variable can be followed in the debugger.
     func compile(_ project: Project, into runtime: ConsoleSink, debug: Bool = false) async throws {
-        let make = debug ? "make -B CFLAGS='-Wall -O0 -g'" : "make"
+        // After a debug build the binaries look up to date to make: the next normal build must
+        // rebuild them, or Run would keep the unoptimised ones.
+        let debugMarker = Paths.support.appending(path: "debug-builds/\(project.id)")
+        let afterDebug = FileManager.default.fileExists(atPath: debugMarker.path)
+        let make = debug ? "make -B CFLAGS='-Wall -O0 -g'" : afterDebug ? "make -B" : "make"
+        defer {
+            if debug {
+                try? Paths.ensure(debugMarker.deletingLastPathComponent())
+                FileManager.default.createFile(atPath: debugMarker.path, contents: nil)
+            }
+        }
         try await ContainerRunner.run(into: runtime, title: project.buildScript == nil ? "\(make)   (qcc for QNX 8.0, aarch64le)"
                                     : "\(project.buildScript!.split(separator: "\n").first ?? "build")   (QNX 8.0, aarch64le)", script: """
             source \(Shell.quote(Paths.sdp.path))/qnxsdp-env.sh >/dev/null
             cd \(Shell.quote(project.folder.path))
             \(project.buildScript ?? make)
             """)
+        if !debug { try? FileManager.default.removeItem(at: debugMarker) }
     }
 
     func waitUntilReady(_ target: TargetConfig, targets: TargetsModel, console: ConsoleSink) async throws {
@@ -275,9 +329,8 @@ final class ProjectsModel {
         try await ContainerRunner.stream("/usr/bin/ssh", target.sshArguments("mkdir -p \(project.remoteFolder)"),
                                          title: "Creating the folder on the target", into: console)
         for (file, name) in uploads + [(project.runScript, "run.sh")] {
-            let remote = "\(project.remoteFolder)/\(name)"
             try await ContainerRunner.stream("/usr/bin/ssh",
-                                             target.sshArguments("cat > \(remote) && chmod +x \(remote)"),
+                                             target.sshArguments(AgentPrograms.installCommand(name, in: project.remoteFolder)),
                                              title: "Copying \(name)", input: file, into: console)
         }
     }
@@ -304,7 +357,7 @@ final class ProjectsModel {
         let folder = Paths.support.appending(path: "terminal", directoryHint: .isDirectory)
         let script = folder.appending(path: "run-\(target.id).command")
         let ssh = (["/usr/bin/ssh", "-t"] + target.sshArguments(command, interactive: true)).map(Shell.quote).joined(separator: " ")
-        let text = "#!/bin/sh\nclear\necho 'qMora: \(title) on \(target.name). Press Ctrl-C to stop.'\n\(ssh)\n"
+        let text = "#!/bin/sh\nclear\necho \(Shell.quote("qMora: \(title) on \(target.name). Press Ctrl-C to stop."))\n\(ssh)\n"
         do {
             try Paths.ensure(folder)
             try Data(text.utf8).write(to: script)

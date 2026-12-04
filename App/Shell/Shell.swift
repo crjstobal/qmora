@@ -52,20 +52,28 @@ enum Shell {
             }
 
             let splitter = LineSplitter { continuation.yield(.line($0)) }
-            let handle = pipe.fileHandleForReading
-            handle.readabilityHandler = { handle in
-                let data = handle.availableData
-                if !data.isEmpty { splitter.append(data) }
-            }
-            process.terminationHandler = { finished in
-                handle.readabilityHandler = nil
-                splitter.append(handle.readDataToEndOfFile())
+            let ending = StreamEnding {
                 splitter.flush()
-                continuation.yield(.exit(finished.terminationStatus))
+                continuation.yield(.exit($0))
                 continuation.finish()
             }
+            let handle = pipe.fileHandleForReading
+            // Everything is read here, in order; an empty read is the end of the output.
+            handle.readabilityHandler = { handle in
+                let data = handle.availableData
+                if data.isEmpty {
+                    handle.readabilityHandler = nil
+                    ending.outputEnded()
+                } else {
+                    splitter.append(data)
+                }
+            }
+            process.terminationHandler = { finished in
+                ending.processExited(finished.terminationStatus)
+            }
             continuation.onTermination = { reason in
-                if case .cancelled = reason, process.isRunning { process.terminate() }
+                // Stop the whole tree: `sh script` or `ssh` leave children (make, compilers) behind.
+                if case .cancelled = reason, process.isRunning { Shell.terminateTree(process.processIdentifier) }
             }
             do {
                 try process.run()
@@ -83,9 +91,69 @@ enum Shell {
         candidates.first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
+    /// Sends SIGTERM to a process and all its descendants, children first.
+    static func terminateTree(_ pid: Int32) {
+        for child in children(of: pid) { terminateTree(child) }
+        kill(pid, SIGTERM)
+    }
+
+    private static func children(of pid: Int32) -> [Int32] {
+        let pgrep = Process()
+        pgrep.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
+        pgrep.arguments = ["-P", String(pid)]
+        let pipe = Pipe()
+        pgrep.standardOutput = pipe
+        pgrep.standardError = FileHandle.nullDevice
+        guard (try? pgrep.run()) != nil else { return [] }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        pgrep.waitUntilExit()
+        return String(decoding: data, as: UTF8.self).split(separator: "\n").compactMap { Int32($0) }
+    }
+
+    /// Remote shell command that writes stdin to folder/name as an executable. It goes to a
+    /// temporary file that is then renamed: writing over a program that is running fails with
+    /// "text file busy" on QNX, renaming over it does not.
+    static func installCommand(_ name: String, in folder: String) -> String {
+        let path = quote("\(folder)/\(name)")
+        let temporary = quote("\(folder)/.\(name).new")
+        return "cat > \(temporary) && chmod +x \(temporary) && mv -f \(temporary) \(path)"
+    }
+
     /// Single-quotes a value for /bin/sh.
     static func quote(_ value: String) -> String {
         "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+}
+
+/// Finishes a stream once the process has exited and its output has ended. A grandchild that
+/// keeps the pipe open (a backgrounded daemon) must not hold the exit back: after the exit,
+/// the output gets two seconds more.
+private final class StreamEnding: @unchecked Sendable {
+    private let lock = NSLock()
+    private var status: Int32?
+    private var outputDone = false
+    private var finished = false
+    private let finish: @Sendable (Int32) -> Void
+
+    init(finish: @escaping @Sendable (Int32) -> Void) { self.finish = finish }
+
+    func outputEnded() {
+        lock.lock(); outputDone = true; lock.unlock()
+        finishIfReady(force: false)
+    }
+
+    func processExited(_ code: Int32) {
+        lock.lock(); status = code; lock.unlock()
+        finishIfReady(force: false)
+        DispatchQueue.global().asyncAfter(deadline: .now() + 2) { [self] in finishIfReady(force: true) }
+    }
+
+    private func finishIfReady(force: Bool) {
+        lock.lock()
+        guard !finished, let status, outputDone || force else { lock.unlock(); return }
+        finished = true
+        lock.unlock()
+        finish(status)
     }
 }
 

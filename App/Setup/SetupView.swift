@@ -43,13 +43,13 @@ struct SetupView: View {
         .task {
             await model.refresh()
             // `open qMora.app --args -qmoraAutoInstall YES` resumes an unattended install.
-            if UserDefaults.standard.bool(forKey: "qmoraAutoInstall"), !model.allReady {
+            if LaunchArguments.shared.bool(forKey: "qmoraAutoInstall"), !model.allReady {
                 model.installAll()
             }
             // `--args -qmoraInstallStep acceleration` runs one step, for testing.
-            if let name = UserDefaults.standard.string(forKey: "qmoraInstallStep"),
+            if let name = LaunchArguments.shared.string(forKey: "qmoraInstallStep"),
                let kind = Requirement.Kind(rawValue: name), model.canInstall(kind) {
-                UserDefaults.standard.removeObject(forKey: "qmoraInstallStep")
+                LaunchArguments.shared.removeObject(forKey: "qmoraInstallStep")
                 model.install(kind)
             }
         }
@@ -64,8 +64,8 @@ struct SetupView: View {
             Button("Remove", role: .destructive) { model.reset(scope) }
         } message: { scope in
             Text(scope == .everything
-                 ? "Deletes ~/qnx800, ~/.qnx and qMora's data, the build container, QEMU and Apple container, and forgets your myQNX account."
-                 : "Deletes ~/qnx800, ~/.qnx, qMora's downloads and the build container. QEMU and Apple container stay.")
+                 ? "Deletes all of qMora's data in ~/.qmora (targets and their disks, the accelerated QEMU, the docs index, traces), the build container, and forgets your myQNX account. ~/qnx800, ~/.qnx, QEMU and Apple container are removed only if qMora installed them. Your projects in ~/Developer/qMora stay."
+                 : "Deletes the build container, qMora's downloads and the QNX Software Center, plus ~/qnx800 and ~/.qnx if qMora installed them. Targets, QEMU and Apple container stay.")
         }
     }
 

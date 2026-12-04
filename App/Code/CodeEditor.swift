@@ -224,8 +224,12 @@ final class QNXHighlighter: HighlightProviding {
 
     func applyEdit(textView: TextView, range: NSRange, delta: Int,
                    completion: @escaping @MainActor (Result<IndexSet, Error>) -> Void) {
-        // Files here are small: re-mark everything.
-        completion(.success(IndexSet(integersIn: 0..<textView.length)))
+        // Every rule matches within one line: only the lines the edit touched change.
+        let text = textView.string as NSString
+        let location = min(max(range.location, 0), text.length)
+        let length = min(max(range.length, 0), text.length - location)
+        let lines = text.lineRange(for: NSRange(location: location, length: length))
+        completion(.success(IndexSet(integersIn: lines.location..<NSMaxRange(lines))))
     }
 
     func queryHighlightsFor(textView: TextView, range: NSRange,

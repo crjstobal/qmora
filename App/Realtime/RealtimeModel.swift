@@ -24,6 +24,8 @@ final class RealtimeModel: ConsoleSink {
         /// Seconds since measuring started.
         let time: Double
         let count: Int
+        /// Sensor events in the window: answered (count) or not.
+        let events: Int
         let averageNS: Int
         let worstNS: Int
         let missed: Int
@@ -39,6 +41,7 @@ final class RealtimeModel: ConsoleSink {
         let start: Double
         var end: Double?
         var count = 0
+        var events = 0
         var missed = 0
         var totalNS = 0.0
         var bestNS = Int.max
@@ -46,7 +49,8 @@ final class RealtimeModel: ConsoleSink {
         var buckets = Array(repeating: 0, count: RealtimeModel.bucketTitles.count)
 
         var averageNS: Int { count > 0 ? Int(totalNS / Double(count)) : 0 }
-        var missedFraction: Double { count > 0 ? Double(missed) / Double(count) : 0 }
+        /// Missed deadlines over sensor events: an event never answered counts as missed.
+        var missedFraction: Double { events > 0 ? min(1, Double(missed) / Double(events)) : 0 }
 
         /// The histogram bound that 99 % of responses stay under. Unlike the worst case, a
         /// single hiccup of the emulator does not move it.
@@ -66,9 +70,10 @@ final class RealtimeModel: ConsoleSink {
         }
 
         mutating func add(_ window: Window, minimumNS: Int) {
+            events += window.events
+            missed += window.missed
             guard window.count > 0 else { return }
             count += window.count
-            missed += window.missed
             totalNS += Double(window.averageNS) * Double(window.count)
             bestNS = min(bestNS, minimumNS)
             worstNS = max(worstNS, window.worstNS)
@@ -189,7 +194,7 @@ final class RealtimeModel: ConsoleSink {
                 state = .preparing("Waiting for \(target.name)…")
                 try await waitUntilReady(target, targets: targets)
                 state = .preparing("Copying the probe to \(target.name)…")
-                await target.openSharedConnection()
+                await target.openSharedConnection(for: "realtime")
                 // A target that just booted can drop an SSH connection: try again briefly.
                 for attempt in 1...3 {
                     do { try await AgentPrograms.upload(AgentPrograms.files(["qmora-rt", "qmora-load"]), to: target, into: self); break } catch where attempt < 3 && !(error is CancellationError) {
@@ -219,7 +224,7 @@ final class RealtimeModel: ConsoleSink {
         probeTask?.cancel(); probeTask = nil
         threadsTask?.cancel(); threadsTask = nil
         stopLoadProcess()
-        if let target { Task { try? await Task.sleep(for: .seconds(2)); await target.closeSharedConnection() } }
+        if let target { Task { await target.closeSharedConnection(for: "realtime", after: .seconds(2)) } }
         if !phases.isEmpty { phases[phases.count - 1].end = elapsed }
         state = .idle
     }
@@ -283,7 +288,8 @@ final class RealtimeModel: ConsoleSink {
             return
         }
         let buckets = (fields["b"] ?? "").split(separator: ",").compactMap { Int($0) }
-        let window = Window(id: nextWindowID, time: elapsed, count: count, averageNS: average,
+        let window = Window(id: nextWindowID, time: elapsed, count: count,
+                            events: Int(fields["e"] ?? "") ?? count, averageNS: average,
                             worstNS: worst, missed: Int(fields["miss"] ?? "") ?? 0,
                             buckets: buckets, phase: phases[phase].id)
         nextWindowID += 1
@@ -314,9 +320,9 @@ final class RealtimeModel: ConsoleSink {
         let generation = probeGeneration
         let command = "slay -f -Q qmora-rt >/dev/null 2>&1; exec qmora/bin/qmora-rt -p \(priority) -w 250"
         probeTask = Task {
-            let failure = await runRemote(command, on: target, startMarker: "I ") { [weak self] line in
-                guard let self, generation == self.probeGeneration else { return }
-                self.record(line)
+            let failure = await runRemote(command, on: target, startMarker: "I ") { [weak model = self] line in
+                guard let model, generation == model.probeGeneration else { return }
+                model.record(line)
             }
             guard let failure, !Task.isCancelled, state == .measuring else { return }
             append(failure, .error)
@@ -329,8 +335,8 @@ final class RealtimeModel: ConsoleSink {
         loadTask?.cancel()
         let command = "slay -f -Q qmora-load >/dev/null 2>&1; exec qmora/bin/qmora-load -p \(Self.loadPriority)"
         loadTask = Task {
-            let failure = await runRemote(command, on: target, startMarker: "L ") { [weak self] line in
-                if !line.hasPrefix("L alive") { self?.append(line, .program) }
+            let failure = await runRemote(command, on: target, startMarker: "L ") { [weak model = self] line in
+                if !line.hasPrefix("L alive") { model?.append(line, .program) }
             }
             if let failure, !Task.isCancelled, state == .measuring { append("qmora-load: \(failure)", .error) }
         }

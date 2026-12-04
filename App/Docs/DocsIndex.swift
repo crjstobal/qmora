@@ -25,7 +25,13 @@ final class DocsIndex: @unchecked Sendable {
     }
 
     private var db: OpaquePointer?
-    private var vectors: [Int64: [Float]] = [:]
+    /// Every chunk's vector, one row each, in one block of memory (32k × 512 floats), and the
+    /// chunk id of each row. Ranking is then one matrix-vector product.
+    private var vectorIDs: [Int64] = []
+    private var vectorMatrix: [Float] = []
+    private var dimension = 0
+    /// Queries are embedded with the model that built the index, kept loaded between searches.
+    private var queryEmbedder: Embedder?
 
     private init(path: String, readOnly: Bool) throws {
         let flags = readOnly ? SQLITE_OPEN_READONLY : (SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE)
@@ -51,14 +57,22 @@ final class DocsIndex: @unchecked Sendable {
         return index
     }
 
+    nonisolated(unsafe) private static var cachedStatus: (modified: Date, line: String)?
+
+    /// "N pages, M passages, built …". Counted at build time; counting 32k rows each time a
+    /// page appears was slow.
     static func statusLine() -> String {
-        guard let index = try? DocsIndex(path: file.path, readOnly: true),
-              FileManager.default.fileExists(atPath: file.path),
-              let pages = index.scalar("SELECT COUNT(*) FROM pages"),
-              let chunks = index.scalar("SELECT COUNT(*) FROM chunks") else {
+        let modified = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date
+        lock.lock(); defer { lock.unlock() }
+        if let modified, let cachedStatus, cachedStatus.modified == modified { return cachedStatus.line }
+        guard let modified, let index = try? DocsIndex(path: file.path, readOnly: true),
+              let pages = index.meta("pages").flatMap(Int.init) ?? index.scalar("SELECT COUNT(*) FROM pages"),
+              let chunks = index.meta("chunks").flatMap(Int.init) ?? index.scalar("SELECT COUNT(*) FROM chunks") else {
             return "not built (qMora > AI Assistants)"
         }
-        return "\(pages) pages, \(chunks) passages, built \(index.meta("built") ?? "?")"
+        let line = "\(pages) pages, \(chunks) passages, built \(index.meta("built") ?? "?")"
+        cachedStatus = (modified, line)
+        return line
     }
 
     // MARK: Searching
@@ -87,13 +101,13 @@ final class DocsIndex: @unchecked Sendable {
         for (rank, id) in keywordIDs.enumerated() {
             scores[id, default: 0] += 1.0 / Double(60 + rank)
         }
-        if let queryVector = Self.embed(query) {
+        // Ranking by meaning only works with the model that built the index: another model's
+        // vectors have the same length but mean nothing to it.
+        if queryEmbedder == nil { queryEmbedder = Embedder() }
+        if let embedder = queryEmbedder, embedder.name == meta("embedding"), let queryVector = embedder.vector(query) {
             loadVectors()
-            let ranked = vectors.map { ($0.key, Self.dot($0.value, queryVector)) }
-                .sorted { $0.1 > $1.1 }
-                .prefix(candidates)
-            for (rank, item) in ranked.enumerated() {
-                scores[item.0, default: 0] += semanticWeight / Double(60 + rank)
+            for (rank, row) in topRows(for: queryVector, count: candidates).enumerated() {
+                scores[vectorIDs[row], default: 0] += semanticWeight / Double(60 + rank)
             }
         }
         // Best chunks, at most two per page.
@@ -160,16 +174,27 @@ final class DocsIndex: @unchecked Sendable {
     }
 
     private func loadVectors() {
-        guard vectors.isEmpty else { return }
+        guard vectorIDs.isEmpty else { return }
         var statement: OpaquePointer?
         sqlite3_prepare_v2(db, "SELECT id, vector FROM chunks WHERE vector IS NOT NULL", -1, &statement, nil)
         defer { sqlite3_finalize(statement) }
         while sqlite3_step(statement) == SQLITE_ROW {
-            let id = sqlite3_column_int64(statement, 0)
             guard let blob = sqlite3_column_blob(statement, 1) else { continue }
             let count = Int(sqlite3_column_bytes(statement, 1)) / MemoryLayout<Float>.size
-            vectors[id] = Array(UnsafeBufferPointer(start: blob.assumingMemoryBound(to: Float.self), count: count))
+            if dimension == 0 { dimension = count }
+            guard count == dimension else { continue }
+            vectorIDs.append(sqlite3_column_int64(statement, 0))
+            vectorMatrix.append(contentsOf: UnsafeBufferPointer(start: blob.assumingMemoryBound(to: Float.self), count: count))
         }
+    }
+
+    /// Rows of the vector matrix closest to `query`, best first.
+    private func topRows(for query: [Float], count: Int) -> [Int] {
+        let rows = vectorIDs.count
+        guard rows > 0, query.count == dimension else { return [] }
+        var scores = [Float](repeating: 0, count: rows)
+        vDSP_mmul(vectorMatrix, 1, query, 1, &scores, 1, vDSP_Length(rows), 1, vDSP_Length(dimension))
+        return Array(scores.indices.sorted { scores[$0] > scores[$1] }.prefix(count))
     }
 
     // MARK: Building
@@ -183,6 +208,7 @@ final class DocsIndex: @unchecked Sendable {
             throw InstallError.needsManualStep("No documentation found in ~/qnx800. Install the QNX SDP in Setup first.")
         }
         try Paths.ensure(file.deletingLastPathComponent())
+        Embedder.downloadModelIfNeeded()
         let temporary = file.deletingLastPathComponent().appending(path: "building.sqlite")
         try? fm.removeItem(at: temporary)
         let index = try DocsIndex(path: temporary.path, readOnly: false)
@@ -231,6 +257,8 @@ final class DocsIndex: @unchecked Sendable {
         try index.setMeta("built", ISO8601DateFormatter().string(from: Date()).prefix(10).description)
         try index.setMeta("schema", schemaVersion)
         try index.setMeta("embedding", embedderName)
+        try index.setMeta("pages", String(index.scalar("SELECT COUNT(*) FROM pages") ?? 0))
+        try index.setMeta("chunks", String(index.scalar("SELECT COUNT(*) FROM chunks") ?? 0))
         progress(pages.count, pages.count)
         try? fm.removeItem(at: file)
         try fm.moveItem(at: temporary, to: file)
@@ -261,7 +289,7 @@ final class DocsIndex: @unchecked Sendable {
         sqlite3_bind_text(statement, 2, section, -1, Self.transient)
         sqlite3_bind_text(statement, 3, text, -1, Self.transient)
         if let vector {
-            vector.withUnsafeBytes { sqlite3_bind_blob(statement, 4, $0.baseAddress, Int32($0.count), Self.transient) }
+            _ = vector.withUnsafeBytes { sqlite3_bind_blob(statement, 4, $0.baseAddress, Int32($0.count), Self.transient) }
         } else {
             sqlite3_bind_null(statement, 4)
         }
@@ -359,6 +387,15 @@ final class Embedder {
     private let contextual: NLContextualEmbedding?
     private let sentence: NLEmbedding?
     let name: String
+
+    /// The contextual model's assets are downloaded by macOS on request. Without them the index
+    /// would be built with the fallback model: ask (and wait up to two minutes) first.
+    static func downloadModelIfNeeded() {
+        guard let model = NLContextualEmbedding(language: .english), !model.hasAvailableAssets else { return }
+        let done = DispatchSemaphore(value: 0)
+        model.requestAssets { _, _ in done.signal() }
+        _ = done.wait(timeout: .now() + 120)
+    }
 
     init() {
         if let model = NLContextualEmbedding(language: .english), model.hasAvailableAssets, (try? model.load()) != nil {

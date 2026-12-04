@@ -4,7 +4,7 @@ import SwiftUI
 /// can see right now, and how to watch a board in the field without a Mac.
 struct PhoneSetupSection: View {
     @Environment(TargetsModel.self) private var targets
-    @AppStorage(Preferences.shareWithIPhoneKey) private var shareWithIPhone = true
+    @AppStorage(Preferences.shareWithIPhoneKey) private var shareWithIPhone = false
     private let link = PhoneLink.shared
 
     var body: some View {
@@ -45,7 +45,14 @@ struct PhoneSetupSection: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Visible from your iPhone").font(.headline)
             if !shareWithIPhone {
-                Label("Sharing is off in Settings.", systemImage: "eye.slash").foregroundStyle(.orange)
+                HStack {
+                    Label("Sharing is off: targets are only reachable from this Mac.", systemImage: "eye.slash")
+                        .foregroundStyle(.orange)
+                    Spacer()
+                    Button("Share with iPhone") { shareWithIPhone = true }
+                }
+                Text("Running targets will start a small read-only status server (no password) on your Wi-Fi. Use it on networks you trust. Takes effect the next time a target starts.")
+                    .font(.callout).foregroundStyle(.secondary)
             }
             VStack(spacing: 0) {
                 ForEach(targets.targets) { target in

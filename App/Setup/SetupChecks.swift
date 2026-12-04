@@ -41,7 +41,7 @@ struct Requirement: Identifiable, Sendable {
         switch kind {
         case .mac: "qMora and its QEMU targets are built for Apple Silicon."
         case .homebrew: "Installs QEMU."
-        case .containerRuntime: "Apple's container tool. QNX build tools only exist for Linux; they run in a lightweight Linux container."
+        case .containerRuntime: "Apple's container tool and Rosetta. QNX build tools only exist for x86_64 Linux; they run in a lightweight Linux container."
         case .qemu: "Runs QNX 8.0 on this Mac, no hardware needed."
         case .license: "Downloads the QNX Software Center and activates your free QNX Everywhere license."
         case .sdp: "Compilers, headers and libraries to build for QNX (several GB)."
@@ -84,6 +84,7 @@ struct Requirement: Identifiable, Sendable {
 
         case .containerRuntime:
             guard let container = Paths.container else { return .missing("Not installed") }
+            guard Paths.hasRosetta else { return .missing("Rosetta is not installed (the Linux container needs it)") }
             let result = await Shell.run(container, ["--version"])
             return .ready(result.output.trimmingCharacters(in: .whitespacesAndNewlines))
 

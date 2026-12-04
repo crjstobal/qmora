@@ -134,22 +134,31 @@ final class TraceModel: ConsoleSink {
         state = .idle
     }
 
-    /// Copies a file from the target with `ssh cat`, straight to disk.
+    /// Copies a file from the target with `ssh cat`, straight to disk. Cancelling stops the
+    /// copy and deletes the partial file.
     private func download(_ remote: String, from target: TargetConfig, to local: URL) async throws {
         let arguments = target.sshArguments("cat \(remote)", shared: true)
-        try await Task.detached {
-            FileManager.default.createFile(atPath: local.path, contents: nil)
-            let handle = try FileHandle(forWritingTo: local)
-            defer { try? handle.close() }
-            let process = Process()
-            process.executableURL = URL(filePath: "/usr/bin/ssh")
-            process.arguments = arguments
-            process.standardOutput = handle
-            process.standardError = FileHandle.nullDevice
-            try process.run()
-            process.waitUntilExit()
-            if process.terminationStatus != 0 { throw InstallError.needsManualStep("Could not copy \(remote) from the target.") }
-        }.value
+        let process = Process()
+        try await withTaskCancellationHandler {
+            try await Task.detached {
+                FileManager.default.createFile(atPath: local.path, contents: nil)
+                let handle = try FileHandle(forWritingTo: local)
+                defer { try? handle.close() }
+                process.executableURL = URL(filePath: "/usr/bin/ssh")
+                process.arguments = arguments
+                process.standardOutput = handle
+                process.standardError = FileHandle.nullDevice
+                try process.run()
+                process.waitUntilExit()
+                if Task.isCancelled || process.terminationReason == .uncaughtSignal {
+                    try? FileManager.default.removeItem(at: local)
+                    throw CancellationError()
+                }
+                if process.terminationStatus != 0 { throw InstallError.needsManualStep("Could not copy \(remote) from the target.") }
+            }.value
+        } onCancel: {
+            if process.isRunning { process.terminate() }
+        }
     }
 
     private func waitUntilReady(_ target: TargetConfig, targets: TargetsModel) async throws {

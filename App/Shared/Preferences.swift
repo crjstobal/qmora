@@ -197,7 +197,11 @@ private struct EditorPane: View {
             ForEach(Array(lines.enumerated()), id: \.offset) { index, parts in
                 HStack(spacing: 10) {
                     Text("\(31 + index)").foregroundStyle(.tertiary).frame(width: size * 1.6, alignment: .trailing)
-                    parts.reduce(Text("")) { $0 + Text($1.0).foregroundColor($1.1) }
+                    Text(parts.reduce(into: AttributedString()) { line, part in
+                        var piece = AttributedString(part.0)
+                        piece.foregroundColor = part.1
+                        line += piece
+                    })
                 }
             }
         }
@@ -214,7 +218,7 @@ private struct EditorPane: View {
 // MARK: - iPhone
 
 private struct PhonePane: View {
-    @AppStorage(Preferences.shareWithIPhoneKey) private var shareWithIPhone = true
+    @AppStorage(Preferences.shareWithIPhoneKey) private var shareWithIPhone = false
 
     var body: some View {
         Form {
@@ -230,7 +234,7 @@ private struct PhonePane: View {
                 .padding(.vertical, 4)
                 Toggle("Let qMora for iPhone see running targets", isOn: $shareWithIPhone)
             } footer: {
-                Text("Running targets start a small read-only status server and appear on your Wi-Fi. Turn this off to keep them reachable from this Mac only. Takes effect the next time a target starts.")
+                Text("Running targets start a small read-only status server (no password) and appear on your Wi-Fi: use it on networks you trust. Off, they are reachable from this Mac only. Takes effect the next time a target starts.")
                     .foregroundStyle(.secondary)
             }
         }

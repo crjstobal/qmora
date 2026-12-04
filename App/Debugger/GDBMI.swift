@@ -105,25 +105,38 @@ private struct MIScanner {
         return word
     }
 
+    /// A C string as GDB writes it. Bytes outside ASCII come as octal escapes (\\303\\251 for é):
+    /// they are gathered as bytes and decoded as UTF-8 at the end.
     mutating func readCString() -> String? {
         guard next() == "\"" else { return nil }
-        var result = ""
+        var bytes: [UInt8] = []
         while let c = next() {
-            if c == "\"" { return result }
+            if c == "\"" { return String(decoding: bytes, as: UTF8.self) }
             if c == "\\", let escaped = next() {
                 switch escaped {
-                case "n": result.append("\n")
-                case "t": result.append("\t")
-                case "r": result.append("\r")
-                case "\"": result.append("\"")
-                case "\\": result.append("\\")
-                default: result.append(escaped)
+                case "n": bytes.append(0x0A)
+                case "t": bytes.append(0x09)
+                case "r": bytes.append(0x0D)
+                case "e": bytes.append(0x1B)
+                case "a": bytes.append(0x07)
+                case "b": bytes.append(0x08)
+                case "f": bytes.append(0x0C)
+                case "v": bytes.append(0x0B)
+                case "0"..."7":
+                    var value = Int(String(escaped))!
+                    for _ in 0..<2 {
+                        guard let digit = peek(), let octal = Int(String(digit)), octal < 8 else { break }
+                        value = value * 8 + octal
+                        index += 1
+                    }
+                    bytes.append(UInt8(truncatingIfNeeded: value))
+                default: bytes.append(contentsOf: Array(String(escaped).utf8))
                 }
             } else {
-                result.append(c)
+                bytes.append(contentsOf: Array(String(c).utf8))
             }
         }
-        return result
+        return String(decoding: bytes, as: UTF8.self)
     }
 
     mutating func readResult() -> (String, MIValue)? {
@@ -227,7 +240,13 @@ final class GDBSession: @unchecked Sendable {
         }
         guard let token else { throw Failure.stopped }
         let record = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<MIRecord, Error>) in
-            lock.withLock { pending[token] = continuation }
+            // GDB may have ended between taking the token and getting here: nothing would answer.
+            let ended = lock.withLock {
+                if finished { return true }
+                pending[token] = continuation
+                return false
+            }
+            if ended { continuation.resume(throwing: Failure.stopped); return }
             write("\(token)\(command)\n")
         }
         if case .result("error") = record.kind { throw Failure.gdb(record.values["msg"]?.string ?? "GDB error") }

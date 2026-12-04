@@ -42,8 +42,10 @@ enum StatusClient {
 
     static func get(_ endpoint: NWEndpoint, path: String, timeout: Duration) async throws -> Data {
         let parameters = NWParameters.tcp
-        if let ip = parameters.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options {
-            ip.version = .v4 // a Mac's Bonjour name also resolves to link-local IPv6; v4 is enough
+        // A Mac's Bonjour name also resolves to link-local IPv6; v4 is enough there. An address
+        // typed in is used as written, IPv6 included.
+        if case .service = endpoint, let ip = parameters.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options {
+            ip.version = .v4
         }
         let connection = NWConnection(to: endpoint, using: parameters)
         let request = Data("GET \(path) HTTP/1.0\r\nHost: qnx\r\nConnection: close\r\n\r\n".utf8)

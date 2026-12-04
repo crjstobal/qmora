@@ -30,7 +30,10 @@ int main(void) {
     msg.hdr.type = MSG_ECHO;
     strcpy(msg.text, "hello, server");
     echo_reply_t reply;
-    MsgSend(coid, &msg, sizeof msg, &reply, sizeof reply);
+    if (MsgSend(coid, &msg, sizeof msg, &reply, sizeof reply) == -1) {
+        perror("MsgSend");
+        return 1;
+    }
     printf("client: sent \"%s\", got back \"%s\"\n\n", msg.text, reply.text);
 
     double cycles_per_us = (double)SYSPAGE_ENTRY(qtime)->cycles_per_sec / 1e6;

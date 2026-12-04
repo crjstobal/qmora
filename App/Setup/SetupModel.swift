@@ -50,6 +50,8 @@ final class SetupModel {
     // MARK: Checking
 
     func refresh() async {
+        // A check while a step runs would race it and could mark a finished step as missing.
+        guard installing == nil, !isChecking else { return }
         isChecking = true
         defer { isChecking = false }
         for index in requirements.indices { requirements[index].status = .checking }
@@ -93,6 +95,10 @@ final class SetupModel {
 
     func cancel() {
         installTask?.cancel()
+        // The QNX Software Center runs inside the container and outlives the cancelled exec.
+        if installing == .license || installing == .sdp {
+            Task { await SDKContainer.stopSoftwareCenter() }
+        }
     }
 
     func saveCredentials(_ new: Credentials) {
@@ -179,13 +185,51 @@ final class SetupModel {
     // MARK: Plumbing used by InstallSteps
 
     func append(_ text: String, _ style: LogLine.Style = .output) {
-        log.append(LogLine(id: nextLogID, text: text, style: style))
+        // The QNX Software Center echoes license keys and the account: neither reaches the log.
+        let text = Redactor.redact(text, secrets: [credentials?.user, credentials?.password, credentials?.licenseKey])
         LogFile.shared.write(text, style: style)
+        pendingLog.append(LogLine(id: nextLogID, text: text, style: style))
         nextLogID += 1
-        if log.count > 3000 { log.removeFirst(log.count - 3000) }
+        // Long installs print thousands of lines: publish them ten times a second, not one by one.
+        guard !flushScheduled else { return }
+        flushScheduled = true
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(100))
+            self?.flushLog()
+        }
     }
 
-    func setDownloadProgress(_ value: Double?) { downloadProgress = value }
+    private var pendingLog: [LogLine] = []
+    private var flushScheduled = false
+
+    private func flushLog() {
+        flushScheduled = false
+        guard !pendingLog.isEmpty else { return }
+        var lines = log
+        lines.append(contentsOf: pendingLog)
+        pendingLog.removeAll()
+        if lines.count > 3000 { lines.removeFirst(lines.count - 3000) }
+        log = lines
+    }
+
+    /// Bumped when a download starts or ends, so late progress callbacks from a finished one are ignored.
+    private(set) var downloadGeneration = 0
+
+    func setDownloadProgress(_ value: Double?, generation: Int? = nil) {
+        if let generation, generation != downloadGeneration { return }
+        downloadProgress = value
+    }
+
+    func beginDownload() -> Int {
+        downloadGeneration += 1
+        downloadProgress = 0
+        return downloadGeneration
+    }
+
+    func endDownload() {
+        downloadGeneration += 1
+        downloadProgress = nil
+    }
 
     /// Runs a command, streaming its output to the log. Throws if it exits with an error.
     func run(_ command: Command, allowFailure: Bool = false) async throws {
@@ -205,8 +249,24 @@ final class SetupModel {
 }
 
 
+/// Hides credentials and anything shaped like a QNX license key in log text.
+enum Redactor {
+    private static let licenseKey = try! NSRegularExpression(
+        pattern: "\\b([A-Z0-9]{4}(-[A-Z0-9]{3,4}){4}|[0-9]{6}-?[0-9]{8})\\b", options: [.caseInsensitive])
+
+    static func redact(_ text: String, secrets: [String?]) -> String {
+        var text = text
+        for secret in secrets.compactMap({ $0?.trimmingCharacters(in: .whitespaces) }) where secret.count >= 4 {
+            text = text.replacingOccurrences(of: secret, with: "•••")
+        }
+        let range = NSRange(text.startIndex..., in: text)
+        return licenseKey.stringByReplacingMatches(in: text, range: range, withTemplate: "•••")
+    }
+}
+
 /// Mirrors the setup log to ~/Library/Logs/qMora/setup.log, so a long unattended install can be
-/// followed (and debugged) from outside the app.
+/// followed (and debugged) from outside the app. Readable only by the user; the previous log is
+/// kept as setup.old.log once it passes 2 MB.
 final class LogFile: @unchecked Sendable {
     static let shared = LogFile()
     static let url = Paths.home.appending(path: "Library/Logs/qMora/setup.log")
@@ -216,7 +276,15 @@ final class LogFile: @unchecked Sendable {
     private init() {
         let fm = FileManager.default
         try? fm.createDirectory(at: Self.url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if !fm.fileExists(atPath: Self.url.path) { fm.createFile(atPath: Self.url.path, contents: nil) }
+        if let size = (try? fm.attributesOfItem(atPath: Self.url.path))?[.size] as? Int, size > 2_000_000 {
+            let old = Self.url.deletingLastPathComponent().appending(path: "setup.old.log")
+            try? fm.removeItem(at: old)
+            try? fm.moveItem(at: Self.url, to: old)
+        }
+        if !fm.fileExists(atPath: Self.url.path) {
+            fm.createFile(atPath: Self.url.path, contents: nil, attributes: [.posixPermissions: 0o600])
+        }
+        try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: Self.url.path)
         handle = try? FileHandle(forWritingTo: Self.url)
         _ = try? handle?.seekToEnd()
     }

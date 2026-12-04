@@ -6,6 +6,8 @@ final class AIModel {
     struct ClientState: Equatable {
         var installed = false
         var connected = false
+        /// Connected to a qmora-mcp at another path (qMora was moved): Connect again to fix it.
+        var stale = false
     }
 
     enum DocsState: Equatable {
@@ -24,7 +26,8 @@ final class AIModel {
 
     func refresh() {
         for client in AIClient.all {
-            clients[client.id] = ClientState(installed: client.isInstalled, connected: client.isConnected)
+            clients[client.id] = ClientState(installed: client.isInstalled, connected: client.isConnected,
+                                             stale: client.isStale)
         }
         for destination in SkillDestination.all { skills[destination.id] = destination.isInstalled }
         if case .building = docs { return }
@@ -34,7 +37,8 @@ final class AIModel {
     // MARK: Clients
 
     func toggle(_ client: AIClient) {
-        let connected = clients[client.id]?.connected ?? false
+        let state = clients[client.id] ?? ClientState()
+        let connected = state.connected && !state.stale
         Task {
             do {
                 if connected { try await client.disconnect() } else { try await client.connect() }

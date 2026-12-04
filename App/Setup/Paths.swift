@@ -49,6 +49,32 @@ enum Paths {
     /// The QEMU targets start with: the accelerated one when available, else Homebrew's.
     static var emulator: String? { usesHardwareAcceleration ? acceleratedQemu : qemu }
 
+    /// Rosetta: the build container is x86_64 Linux and needs it.
+    static var hasRosetta: Bool { FileManager.default.fileExists(atPath: "/Library/Apple/usr/share/rosetta/rosetta") }
+
+    /// What qMora installed itself (as opposed to finding it already there). Reset only removes these.
+    enum Installed: String, CaseIterable {
+        case sdp, qnxDotDir, qemu, container
+
+        private var marker: URL { Paths.support.appending(path: "installed/\(rawValue)") }
+        var isMarked: Bool { FileManager.default.fileExists(atPath: marker.path) }
+        func mark() {
+            try? Paths.ensure(marker.deletingLastPathComponent())
+            FileManager.default.createFile(atPath: marker.path, contents: nil)
+        }
+    }
+
+    /// A secret shared by qMora and qmora-mcp (a file only this user can read), so that only
+    /// qmora-mcp, and not any web page, can ask the app to boot a target through a qmora:// link.
+    static var startToken: String {
+        let file = support.appending(path: "start-token")
+        if let token = try? String(contentsOf: file, encoding: .utf8), token.count >= 32 { return token }
+        let token = UUID().uuidString + UUID().uuidString
+        try? ensure(support)
+        FileManager.default.createFile(atPath: file.path, contents: Data(token.utf8), attributes: [.posixPermissions: 0o600])
+        return token
+    }
+
     static func ensure(_ urls: URL...) throws {
         for url in urls {
             try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)

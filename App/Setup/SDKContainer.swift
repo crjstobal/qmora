@@ -16,6 +16,32 @@ enum SDKContainer {
 
     private static let marker = "/var/lib/qmora-ready"
 
+    /// Half the Mac's cores (2 to 4) and a quarter of its memory (2 to 6 GB): enough for qcc
+    /// without starving an 8 GB Mac.
+    private static var cpus: Int { min(4, max(2, ProcessInfo.processInfo.activeProcessorCount / 2)) }
+    private static var memory: String {
+        let gigabytes = Int(ProcessInfo.processInfo.physicalMemory / 1_073_741_824)
+        return "\(min(6, max(2, gigabytes / 4)))g"
+    }
+
+    /// Stops the build container (it keeps memory while idle). Fire and forget, for quitting.
+    static func stopInBackground() {
+        guard let container = Paths.container else { return }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: container)
+        process.arguments = ["stop", name]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try? process.run()
+    }
+
+    /// Stops the QNX Software Center inside the container, which keeps going when the
+    /// `container exec` that started it is cancelled.
+    static func stopSoftwareCenter() async {
+        guard let container = Paths.container else { return }
+        _ = await Shell.run(container, ["exec", name, "pkill", "-f", "qnxsoftwarecenter"])
+    }
+
     /// Steps that make sure the container exists, runs, and has its packages. Each is a command
     /// for the step runner; all are safe to repeat.
     static func prepareCommands(container: String) -> [Command] {
@@ -38,15 +64,24 @@ enum SDKContainer {
                     container, ["system", "start", "--enable-kernel-install"]),
             Command("Creating the QNX build container",
                     "/bin/sh", ["-c", """
-                        if \(Shell.quote(container)) inspect \(name) >/dev/null 2>&1; then
-                          \(Shell.quote(container)) start \(name) 2>/dev/null || true
-                          echo "Container \(name) is running."
-                        else
+                        create() {
                           \(Shell.quote(container)) run -d --name \(name) --arch amd64 \
-                            --cpus 4 --memory 6g \
+                            --cpus \(cpus) --memory \(memory) \
                             -v \(Shell.quote(home)):\(Shell.quote(home)) \
                             -e HOME=\(Shell.quote(home)) -w \(Shell.quote(home)) \
                             \(image) sleep infinity
+                        }
+                        if \(Shell.quote(container)) inspect \(name) >/dev/null 2>&1; then
+                          if \(Shell.quote(container)) exec \(name) true >/dev/null 2>&1 \
+                             || \(Shell.quote(container)) start \(name); then
+                            echo "Container \(name) is running."
+                          else
+                            echo "Container \(name) would not start: creating it again."
+                            \(Shell.quote(container)) rm -f \(name) >/dev/null 2>&1 || true
+                            create
+                          fi
+                        else
+                          create
                         fi
                         """]),
             Command("Installing Linux packages in the container",

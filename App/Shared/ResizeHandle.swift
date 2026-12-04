@@ -31,5 +31,9 @@ struct ResizeHandle: View {
             )
             .padding(.vertical, -3)
             .help("Drag to resize")
+            // Removed while the pointer is on it: put the cursor back, or it stays a resize arrow.
+            .onDisappear {
+                if isHovering { NSCursor.pop(); isHovering = false }
+            }
     }
 }

@@ -40,6 +40,8 @@ struct ThreadsView: View {
         }
         .navigationTitle("Threads")
         .searchable(text: $search, prompt: "Process or thread")
+        .onAppear { monitor.viewerAppeared() }
+        .onDisappear { monitor.viewerDisappeared() }
     }
 
     private func rows(_ processes: [TargetStatus.Process]) -> [ThreadRow] {

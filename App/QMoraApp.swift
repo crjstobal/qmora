@@ -87,8 +87,10 @@ struct QMoraApp: App {
             return
         }
         #endif
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         guard url.scheme == "qmora", url.host == "start-target",
-              let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "id" })?.value
+              let id = items.first(where: { $0.name == "id" })?.value,
+              items.first(where: { $0.name == "token" })?.value == Paths.startToken
         else { return }
         if targets.targets.isEmpty { targets.load() }
         if let target = targets.targets.first(where: { $0.id == id }) { targets.start(target) }

@@ -159,7 +159,7 @@ enum TraceParser {
         var openSlice: [CPUSlice?] = Array(repeating: nil, count: 64)
         var openSpan: [ThreadKey: StateSpan] = [:]
         var pendingSend: [UInt64: [(UInt64, ThreadKey)]] = [:]         // rcvid → sends not yet received
-        var pendingPulse: [(UInt64, ThreadKey)] = []
+        var pendingPulse: [String: [(UInt64, ThreadKey)]] = [:]
         var slices: [[CPUSlice]] = Array(repeating: [], count: 64)
         var interrupts: [[UInt64]] = Array(repeating: [], count: 64)
         var lastTime: UInt64 = 0
@@ -170,6 +170,15 @@ enum TraceParser {
         func value(_ field: Substring, _ key: String) -> Substring? {
             guard field.hasPrefix(key) else { return nil }
             return field.dropFirst(key.count)
+        }
+
+        /// "scoid/pid" of a pulse event, the connection it went through.
+        func pulseChannel(_ fields: [Substring]) -> String {
+            var scoid: Substring = "", pid: Substring = ""
+            for field in fields.dropFirst(4) {
+                if let v = value(field, "scoid:") { scoid = v } else if let v = value(field, "pid:") { pid = v }
+            }
+            return "\(scoid)/\(pid)"
         }
 
         for rawLine in text.split(separator: "\n", omittingEmptySubsequences: true) {
@@ -249,11 +258,16 @@ enum TraceParser {
                         data.messages.append(TraceMessage(kind: .message, sent: sent, from: from, received: time, to: running))
                     }
                 case "SND_PULSE", "SND_PULSE_EXE", "SND_PULSE_DIS", "SND_PULSE_DEA", "SND_PULSE_UN", "SND_PULSE_QUN":
-                    pendingPulse.append((time, running))
-                    if pendingPulse.count > 256 { pendingPulse.removeFirst() }
+                    // Matched by connection (scoid and pid): with several CPUs, pulses to
+                    // different channels interleave, and one queue for all would cross them.
+                    let channel = pulseChannel(fields)
+                    pendingPulse[channel, default: []].append((time, running))
+                    if pendingPulse[channel]!.count > 256 { pendingPulse[channel]!.removeFirst() }
                 case "REC_PULSE":
-                    if !pendingPulse.isEmpty {
-                        let (sent, from) = pendingPulse.removeFirst()
+                    let channel = pulseChannel(fields)
+                    if var queue = pendingPulse[channel], !queue.isEmpty {
+                        let (sent, from) = queue.removeFirst()
+                        pendingPulse[channel] = queue
                         data.messages.append(TraceMessage(kind: .pulse, sent: sent, from: from, received: time, to: running))
                     }
                 case "REPLY_MESSAGE":

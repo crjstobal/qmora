@@ -9,6 +9,7 @@ struct DocsView: View {
     @State private var query = ""
     @State private var hits: [DocsIndex.Hit] = []
     @State private var searched = ""
+    @State private var searchGeneration = 0
     @State private var isSearching = false
     @State private var reading: String?
     @State private var books: [(title: String, pages: Int, path: String)] = []
@@ -45,9 +46,10 @@ struct DocsView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .backdrop(tint)
         .sectionTitle("QNX Docs", help: .docsIndex)
-        .task {
-            ai.refresh()
-            books = (try? DocsIndex.open().books(limit: 40)) ?? []
+        .task { ai.refresh() }
+        // Again once the index is built from this page.
+        .task(id: ai.docs) {
+            books = await Task.detached { (try? DocsIndex.open().books(limit: 40)) ?? [] }.value
         }
         .onChange(of: nav.docsSearchID, initial: true) {
             guard !nav.docsQuery.isEmpty else { return }
@@ -107,9 +109,13 @@ struct DocsView: View {
         let text = query.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty else { return }
         isSearching = true
+        searchGeneration += 1
+        let generation = searchGeneration
         Task.detached(priority: .userInitiated) {
             let found = (try? DocsIndex.open().search(text, limit: 24)) ?? []
             await MainActor.run {
+                // A newer search was started meanwhile: its results win.
+                guard generation == searchGeneration else { return }
                 hits = found
                 searched = text
                 isSearching = false
@@ -309,20 +315,41 @@ struct DocReader: View {
 }
 
 /// A local HTML file in a web view, allowed to load its stylesheets and follow its links.
+/// Links to the web open in the browser.
 private struct HTMLPage: NSViewRepresentable {
     let url: URL
     let root: URL
 
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
     func makeNSView(context: Context) -> WKWebView {
         let view = WKWebView()
         view.setValue(false, forKey: "drawsBackground")
+        view.navigationDelegate = context.coordinator
+        view.allowsBackForwardNavigationGestures = true
+        context.coordinator.requested = url
         view.loadFileURL(url, allowingReadAccessTo: root)
         return view
     }
 
     func updateNSView(_ view: WKWebView, context: Context) {
-        if view.url?.standardizedFileURL != url.standardizedFileURL {
-            view.loadFileURL(url, allowingReadAccessTo: root)
+        // Only a new page from outside reloads: a link followed inside the page stays.
+        guard context.coordinator.requested?.standardizedFileURL != url.standardizedFileURL else { return }
+        context.coordinator.requested = url
+        view.loadFileURL(url, allowingReadAccessTo: root)
+    }
+
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        var requested: URL?
+
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                     decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+            if let url = action.request.url, ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") {
+                NSWorkspace.shared.open(url)
+                decisionHandler(.cancel)
+            } else {
+                decisionHandler(.allow)
+            }
         }
     }
 }

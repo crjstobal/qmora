@@ -29,9 +29,12 @@
  *
  * Output, one line per window, read by qMora over SSH (times in nanoseconds):
  *   I cpus=2 prio=63 sensor_prio=200 reporter_prio=12 period_us=1000 tick_ns=1000000 pid=1234
- *   S n=430 min=12000 avg=40000 max=90000 miss=0 b=0,3,...
+ *   S n=430 min=12000 avg=40000 max=90000 miss=0 e=430 b=0,3,...
  * The same summary goes to /dev/shmem/qmora-rt.status for qmora-status (the phone app).
- * miss counts responses later than one period; b is a histogram with bucket bounds of
+ * e counts sensor events in the window and n the responses measured. miss counts responses
+ * later than one period plus events never answered: when the control loop is already two
+ * events behind (it is not running at all), the sensor drops the new event and counts it as
+ * missed instead of queueing pulses without limit. b is a histogram with bucket bounds of
  * 10, 20, 50, 100, 200, 500, 1000, 2000 and 5000 us, the last bucket open.
  *
  * Usage: qmora-rt [-p priority] [-i period_us] [-w window_ms]
@@ -41,6 +44,7 @@
 #include <limits.h>
 #include <pthread.h>
 #include <sched.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -72,6 +76,10 @@ static int control_priority = 63;
 static long period_ns = 1000000;
 static uint64_t cycles_per_sec;
 static int control_connection;   /* sensor -> control loop */
+/* Shared counters: events fired by the timer, sent to and handled by the control loop, and
+ * dropped because it had fallen behind. */
+static atomic_long fired, sent, handled, dropped;
+#define MAX_BACKLOG 2
 static int reporter_connection;  /* control loop -> reporter */
 
 /* A private channel and a connection to it, for pulses between threads of this process. */
@@ -92,7 +100,7 @@ static void start_timer(int connection, int priority, int code, long ns) {
         .it_value    = { .tv_sec = ns / 1000000000, .tv_nsec = ns % 1000000000 },
         .it_interval = { .tv_sec = ns / 1000000000, .tv_nsec = ns % 1000000000 },
     };
-    timer_settime(timer, 0, &every, NULL);
+    if (timer_settime(timer, 0, &every, NULL) == -1) { perror("qmora-rt: timer_settime"); exit(1); }
 }
 
 /* Starts a SCHED_FIFO thread at a fixed priority, set before it runs. */
@@ -121,9 +129,20 @@ static void *sensor(void *unused) {
     for (;;) {
         struct _pulse pulse;
         if (MsgReceivePulse(channel, &pulse, sizeof pulse, NULL) == -1) continue;
+        atomic_fetch_add(&fired, 1);
+        /* A control loop two events behind is not running: this event can only be answered
+         * late. Count it as missed rather than queue pulses the kernel would keep forever. */
+        if (atomic_load(&sent) - atomic_load(&handled) >= MAX_BACKLOG) {
+            atomic_fetch_add(&dropped, 1);
+            continue;
+        }
         /* The pulse carries its own timestamp and is delivered at the control loop's
          * priority: the kernel makes that thread ready right away. */
-        MsgSendPulse(control_connection, control_priority, PULSE_EVENT, stamp());
+        if (MsgSendPulse(control_connection, control_priority, PULSE_EVENT, stamp()) == -1) {
+            atomic_fetch_add(&dropped, 1);
+            continue;
+        }
+        atomic_fetch_add(&sent, 1);
     }
     return NULL;
 }
@@ -136,6 +155,7 @@ static void *control_loop(void *unused) {
     for (;;) {
         struct _pulse pulse;
         if (MsgReceivePulse(control_channel, &pulse, sizeof pulse, NULL) == -1) continue;
+        atomic_fetch_add(&handled, 1);
         uint64_t cycles = (uint64_t)((stamp() - pulse.value.sival_int) & 0x7fffffff);
         uint64_t ns = cycles * 1000000000ull / cycles_per_sec;
         if (ns > INT_MAX) ns = INT_MAX;
@@ -173,8 +193,8 @@ int main(int argc, char **argv) {
     start_thread(control_loop, control_priority);
     start_thread(sensor, SENSOR_PRIORITY);
 
-    struct _clockperiod tick;
-    ClockPeriod(CLOCK_REALTIME, NULL, &tick, 0);
+    struct _clockperiod tick = { 0, 0 };
+    if (ClockPeriod(CLOCK_REALTIME, NULL, &tick, 0) == -1) tick.nsec = 0;
     printf("I cpus=%d prio=%d sensor_prio=%d reporter_prio=%d period_us=%ld tick_ns=%lu pid=%d\n",
            _syspage_ptr->num_cpu, control_priority, SENSOR_PRIORITY, REPORTER_PRIORITY,
            period_ns / 1000, (unsigned long)tick.nsec, getpid());
@@ -201,8 +221,10 @@ int main(int argc, char **argv) {
             while (b < BUCKETS - 1 && ns >= bucket_us[b] * 1000) b++;
             buckets[b]++;
         } else if (pulse.code == PULSE_REPORT) {
-            printf("S n=%ld min=%lld avg=%lld max=%lld miss=%ld b=", n,
-                   (long long)(n ? min : 0), (long long)(n ? sum / n : 0), (long long)max, miss);
+            long events = atomic_exchange(&fired, 0);
+            miss += atomic_exchange(&dropped, 0);
+            printf("S n=%ld min=%lld avg=%lld max=%lld miss=%ld e=%ld b=", n,
+                   (long long)(n ? min : 0), (long long)(n ? sum / n : 0), (long long)max, miss, events);
             for (size_t b = 0; b < BUCKETS; b++) printf(b ? ",%ld" : "%ld", buckets[b]);
             printf("\n");
             char summary[160];

@@ -39,19 +39,22 @@ final class TargetRuntime: ConsoleSink {
     var info: Info?
     var isRunningTest = false
     private(set) var console: [ConsoleLine] = []
-    private var nextLineID = 0
 
     var qemuTask: Task<Void, Never>?
     var pollTask: Task<Void, Never>?
 
     func append(_ text: String, _ style: ConsoleLine.Style = .console) {
         let clean = text.replacing(/\u{1B}\[[0-9;?]*[A-Za-z]/, with: "")
-        console.append(ConsoleLine(id: nextLineID, text: clean, style: style))
-        nextLineID += 1
-        if console.count > 3000 { console.removeFirst(console.count - 3000) }
+        if batcher.add(clean, style) { ConsoleBatcher.scheduleFlush { [weak self] in self?.flushConsole() } }
     }
 
-    func clearConsole() { console.removeAll() }
+    @ObservationIgnored private var batcher = ConsoleBatcher()
+    private func flushConsole() { batcher.flush(into: &console, limit: 3000) }
+
+    func clearConsole() {
+        batcher.discardPending()
+        console.removeAll()
+    }
 }
 
 /// All targets on this Mac. Lives for the whole app, so QEMU keeps running while the user is
@@ -70,6 +73,7 @@ final class TargetsModel {
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
                                                object: nil, queue: nil) { _ in
             TargetsModel.killAllQEMU()
+            SDKContainer.stopInBackground()
         }
     }
 
@@ -165,10 +169,33 @@ final class TargetsModel {
         return id
     }
 
+    /// The first SSH port no other target uses and nothing on this Mac listens on, with its
+    /// status port free too.
     private func freePort() -> Int {
         var port = Self.firstPort
-        while targets.contains(where: { $0.sshPort == port }) { port += 1 }
+        while targets.contains(where: { $0.sshPort == port })
+                || !Self.isPortFree(port) || !Self.isPortFree(8790 + port - Self.firstPort) { port += 1 }
         return port
+    }
+
+    /// Whether a TCP port can be listened on, here as QEMU would (127.0.0.1, or every interface).
+    nonisolated static func isPortFree(_ port: Int, everywhere: Bool = false) -> Bool {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { return true }
+        defer { close(fd) }
+        // A port in TIME_WAIT after the target's last run is free for QEMU too.
+        var yes: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, socklen_t(MemoryLayout<Int32>.size))
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = in_port_t(UInt16(port).bigEndian)
+        address.sin_addr.s_addr = everywhere ? INADDR_ANY : inet_addr("127.0.0.1")
+        return withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) == 0
+            }
+        }
     }
 
     // MARK: Building
@@ -210,6 +237,12 @@ final class TargetsModel {
             return
         }
         guard target.hasImage else { build(target); return }
+        // QEMU cannot forward a port another app holds, and then only says it exited.
+        for (port, everywhere) in [(target.sshPort, false), (target.statusPort, TargetConfig.sharesWithPhone)]
+        where !Self.isPortFree(port, everywhere: everywhere) {
+            runtime.state = .failed("Port \(port) on this Mac is in use by another app (Vagrant and Docker often take 2222). Quit it, or create another target: it gets free ports.")
+            return
+        }
         runtime.clearConsole()
         runtime.info = nil
         runtime.bootSeconds = nil
@@ -226,10 +259,7 @@ final class TargetsModel {
                         waitForSSH(target, started: started)
                     }
                 case .exit(let status):
-                    runtime.pollTask?.cancel()
-                    PhoneLink.shared.targetStopped(target)
-                    runtime.info = nil
-                    try? FileManager.default.removeItem(at: target.pidFile)
+                    cleanUp(target)
                     if runtime.state == .stopping || status == 0 {
                         runtime.append("QNX stopped.", .step)
                         runtime.state = .off
@@ -238,7 +268,22 @@ final class TargetsModel {
                     }
                 }
             }
+            // Stopped before QEMU wrote its pid file: the stream was cancelled, no exit came.
+            if runtime.state == .stopping {
+                cleanUp(target)
+                runtime.append("QNX stopped.", .step)
+                runtime.state = .off
+            }
         }
+    }
+
+    private func cleanUp(_ target: TargetConfig) {
+        let runtime = runtime(target)
+        runtime.pollTask?.cancel()
+        PhoneLink.shared.targetStopped(target)
+        runtime.info = nil
+        try? FileManager.default.removeItem(at: target.pidFile)
+        Task { await target.closeSharedConnection(for: "vitals") }
     }
 
     func stop(_ target: TargetConfig) {
@@ -248,8 +293,8 @@ final class TargetsModel {
         if let pid = Self.pid(of: target) {
             kill(pid, SIGTERM)
         } else {
+            // Still starting: cancelling stops QEMU; the task sets .off once it is gone.
             runtime.qemuTask?.cancel()
-            runtime.state = .off
         }
     }
 
@@ -280,8 +325,10 @@ final class TargetsModel {
         let runtime = runtime(target)
         runtime.pollTask?.cancel()
         runtime.pollTask = Task {
+            // One connection kept open for the whole run, instead of a key exchange every 3 s.
+            await target.openSharedConnection(for: "vitals")
             while !Task.isCancelled, runtime.state == .ready {
-                let result = await Shell.run("/usr/bin/ssh", target.sshArguments("uname -a; pidin info"))
+                let result = await Shell.run("/usr/bin/ssh", target.sshArguments("uname -a; pidin info", shared: true))
                 if result.succeeded { runtime.info = Self.parseInfo(result.output) }
                 try? await Task.sleep(for: .seconds(3))
             }

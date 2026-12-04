@@ -23,6 +23,20 @@ final class TargetMonitor {
     /// Live: answered in the last 3 seconds.
     func isLive(at now: Date) -> Bool { lastUpdate.map { now.timeIntervalSince($0) < 3 } ?? false }
 
+    /// Screens showing this target: the dashboard and the threads list pushed from it. Polling
+    /// runs while at least one is on screen, whatever order iOS reports them appearing in.
+    private var viewers = 0
+
+    func viewerAppeared() {
+        viewers += 1
+        start()
+    }
+
+    func viewerDisappeared() {
+        viewers = max(0, viewers - 1)
+        if viewers == 0 { stop() }
+    }
+
     func start() {
         guard task == nil else { return }
         task = Task {

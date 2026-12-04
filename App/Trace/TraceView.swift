@@ -5,11 +5,17 @@ import SwiftUI
 struct TraceView: View {
     @Environment(TraceModel.self) private var model
     @Environment(TargetsModel.self) private var targets
+    @Environment(RealtimeModel.self) private var realtime
     @State private var window: ClosedRange<Double> = 0...1
     @State private var selection: ThreadKey?
     @State private var showAllThreads = false
 
     private var target: TargetConfig? { targets.targets.first { $0.id == model.targetID } }
+
+    /// The control-loop workload restarts qmora-rt, which would end a Real-time measurement.
+    private var realtimeBusy: Bool {
+        model.workload == .controlLoop && realtime.state.isActive && realtime.targetID == target?.id
+    }
 
     var body: some View {
         Group {
@@ -92,7 +98,8 @@ struct TraceView: View {
                     if let target { model.record(on: target, targets: targets) }
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(target == nil)
+                .disabled(target == nil || realtimeBusy)
+                .help(realtimeBusy ? "Real-time is measuring this target: stop it first, the recording restarts the same programs." : "")
             }
             Spacer(minLength: 0)
         }
@@ -187,7 +194,25 @@ struct TraceView: View {
 
     // MARK: Timeline
 
+    /// Rows depend only on the trace and "show all": built once, not on every zoom or pan frame
+    /// (busy fractions walk every CPU slice of the trace).
+    @State private var rowCache = RowCache()
+
+    final class RowCache {
+        var key = ""
+        var rows: [TimelineRow] = []
+    }
+
     private func rows(_ trace: TraceData) -> [TimelineRow] {
+        let key = "\(model.file?.path ?? "")|\(showAllThreads)|\(trace.duration)"
+        if rowCache.key == key { return rowCache.rows }
+        let rows = buildRows(trace)
+        rowCache.key = key
+        rowCache.rows = rows
+        return rows
+    }
+
+    private func buildRows(_ trace: TraceData) -> [TimelineRow] {
         var rows = (0..<trace.cpuCount).map { cpu in
             TimelineRow(id: "cpu\(cpu)", kind: .cpu(cpu), title: "CPU \(cpu)",
                         subtitle: trace.cpuBusyFraction(cpu).formatted(.percent.precision(.fractionLength(0))) + " busy",
@@ -226,6 +251,8 @@ struct TraceView: View {
             .labelStyle(.iconOnly)
             .buttonStyle(.borderless)
             TraceTimeline(trace: trace, rows: rows, window: $window, selection: $selection)
+                // A new view per trace: its trackpad monitor captures the trace it was made with.
+                .id(model.file)
                 .clipShape(.rect(cornerRadius: 10))
                 .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.secondary.opacity(0.25)))
             HStack {
@@ -316,7 +343,7 @@ struct TraceView: View {
     /// `-qmoraTraceWindow 0.5:0.52` zooms to that range (seconds), `-qmoraTraceSelect pid.tid` selects a thread.
     private func debugLaunch() async {
         #if DEBUG
-        let defaults = UserDefaults.standard
+        let defaults = LaunchArguments.shared
         // `-qmoraRecordTrace YES`: what the Record button does, on the chosen target.
         if defaults.bool(forKey: "qmoraRecordTrace"), let target {
             model.record(on: target, targets: targets)

@@ -210,7 +210,10 @@ private struct ClientRow: View {
                     Text(client.note).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
-                if state.connected {
+                if state.connected && state.stale {
+                    Label("Points to another copy of qMora", systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption).foregroundStyle(.orange)
+                } else if state.connected {
                     Label("Connected", systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(.green)
                 }
                 Button(showSnippet ? "Hide Settings" : "Settings") { showSnippet.toggle() }
@@ -218,7 +221,11 @@ private struct ClientRow: View {
                 if case .manual = client.format {
                     EmptyView()
                 } else {
-                    if state.connected {
+                    if state.connected && state.stale {
+                        Button("Update", action: onToggle)
+                            .controlSize(.small)
+                            .buttonStyle(.borderedProminent)
+                    } else if state.connected {
                         Button("Disconnect", action: onToggle)
                             .controlSize(.small)
                             .buttonStyle(.bordered)
@@ -226,6 +233,7 @@ private struct ClientRow: View {
                         Button("Connect", action: onToggle)
                             .controlSize(.small)
                             .buttonStyle(.borderedProminent)
+                            .disabled(!state.installed)
                     }
                 }
             }

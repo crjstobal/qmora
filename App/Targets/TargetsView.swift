@@ -33,7 +33,7 @@ struct TargetsView: View {
     /// starts those targets; the test program runs on the last one.
     private func debugLaunch() async {
         #if DEBUG
-        let defaults = UserDefaults.standard
+        let defaults = LaunchArguments.shared
         let ids = (defaults.string(forKey: "qmoraStartTarget") ?? "").split(separator: ",").map(String.init)
         let chosen = ids.compactMap { id in model.targets.first { $0.id == id } }
         guard let target = chosen.last else { return }

@@ -40,8 +40,8 @@ struct DashboardView: View {
         .background(Color(.systemGroupedBackground))
         .navigationTitle(monitor.target.source == .bonjour || monitor.status?.host == "noname" ? monitor.target.name : (monitor.status?.host ?? monitor.target.name))
         .navigationBarTitleDisplayMode(.large)
-        .onAppear { monitor.start() }
-        .onDisappear { monitor.stop() }
+        .onAppear { monitor.viewerAppeared() }
+        .onDisappear { monitor.viewerDisappeared() }
     }
 }
 

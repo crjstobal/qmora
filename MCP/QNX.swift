@@ -53,7 +53,7 @@ enum QNX {
         guard target.hasImage else {
             throw InstallError.needsManualStep("\(target.name) has no QNX image yet. Build it in qMora > Targets.")
         }
-        _ = await Shell.run("/usr/bin/open", ["-g", "qmora://start-target?id=\(target.id)"])
+        _ = await Shell.run("/usr/bin/open", ["-g", "qmora://start-target?id=\(target.id)&token=\(Paths.startToken)"])
         let deadline = Date().addingTimeInterval(180)
         while Date() < deadline {
             if await sshReady(target) { return }
@@ -115,8 +115,7 @@ enum QNX {
     static func upload(_ project: Project, to target: TargetConfig) async throws {
         _ = try await ssh(target, "mkdir -p \(project.remoteFolder)", timeout: .seconds(30))
         for (file, name) in project.uploadList + [(project.runScript, "run.sh")] {
-            let remote = "\(project.remoteFolder)/\(name)"
-            let result = try await run("/usr/bin/ssh", target.sshArguments("cat > \(remote) && chmod +x \(remote)", shared: true),
+            let result = try await run("/usr/bin/ssh", target.sshArguments(Shell.installCommand(name, in: project.remoteFolder), shared: true),
                                        input: file, timeout: .seconds(120))
             if !result.succeeded { throw InstallError.commandFailed("Copying \(name) to \(target.name)", result.status) }
         }
@@ -140,14 +139,14 @@ enum QNX {
                 let result = try await container("""
                     source \(Shell.quote(Paths.sdp.path))/qnxsdp-env.sh >/dev/null
                     cd \(Shell.quote(source.path))
-                    make BUILD=\(Shell.quote(binaries.path))
+                    make -B BUILD=\(Shell.quote(binaries.path))
                     """, timeout: .seconds(600))
                 if !result.succeeded { throw InstallError.needsManualStep("Building the probe failed:\n\(clip(result.output))") }
             }
         }
         _ = try await ssh(target, "mkdir -p qmora/bin", timeout: .seconds(30))
         for name in ["qmora-rt", "qmora-load"] {
-            let result = try await run("/usr/bin/ssh", target.sshArguments("cat > qmora/bin/\(name) && chmod +x qmora/bin/\(name)", shared: true),
+            let result = try await run("/usr/bin/ssh", target.sshArguments(Shell.installCommand(name, in: "qmora/bin"), shared: true),
                                        input: binaries.appending(path: name), timeout: .seconds(60))
             if !result.succeeded { throw InstallError.commandFailed("Copying \(name)", result.status) }
         }
