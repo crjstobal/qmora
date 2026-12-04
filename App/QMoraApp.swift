@@ -8,6 +8,7 @@ struct QMoraApp: App {
     @State private var realtime = RealtimeModel()
     @State private var ai = AIModel()
     @State private var resilience = ResilienceModel()
+    @State private var trace = TraceModel()
 
     var body: some Scene {
         // One window: qmora:// links (from qmora-mcp) go to it instead of opening new ones.
@@ -18,6 +19,7 @@ struct QMoraApp: App {
                 .environment(realtime)
                 .environment(ai)
                 .environment(resilience)
+                .environment(trace)
                 .frame(minWidth: 1000, minHeight: 640)
                 // No blue focus ring on whichever control happens to get keyboard focus first.
                 .focusEffectDisabled()

@@ -39,12 +39,13 @@ enum HomeTab: String, CaseIterable, Identifiable {
 
 /// Lab: experiments that show what QNX does differently. Priorities, and the microkernel.
 enum LabTab: String, CaseIterable, Identifiable {
-    case realtime, resilience
+    case realtime, resilience, trace
     var id: String { rawValue }
     var title: String {
         switch self {
         case .realtime: "Real-time"
         case .resilience: "Resilience"
+        case .trace: "Kernel Trace"
         }
     }
 }
@@ -106,6 +107,7 @@ struct RootView: View {
                 switch labTab {
                 case .realtime: RealtimeView()
                 case .resilience: ResilienceView()
+                case .trace: TraceView()
                 }
             }
             .tabPicker($labTab)

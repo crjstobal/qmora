@@ -10,6 +10,7 @@ enum HelpTopic: String, Identifiable {
     case aiAssistants, mcp, docsIndex, skill
     case resilience, crash, ham, microkernel
     case iPhone
+    case kernelTrace, traceTimeline
 
     var id: String { rawValue }
 
@@ -48,6 +49,8 @@ enum HelpTopic: String, Identifiable {
         case .ham: "The High Availability Manager"
         case .microkernel: "Why the rest keeps running"
         case .iPhone: "qMora for iPhone"
+        case .kernelTrace: "Kernel tracing"
+        case .traceTimeline: "Reading the timeline"
         }
     }
 
@@ -345,6 +348,30 @@ enum HelpTopic: String, Identifiable {
             The target's serial console: what QNX prints while it boots, plus qMora's own steps \
             (in blue) and the output of your programs (in green). It is read-only; use Open \
             Terminal to type commands.
+            """
+        case .kernelTrace:
+            """
+            QNX's kernel can log what it does: every time it picks a thread to run, every state \
+            change, every message, pulse and interrupt, with a timestamp from the CPU's cycle \
+            counter. That is what QNX's System Profiler shows.
+
+            qMora copies `tracelogger` and `traceprinter` from the SDP to the target, records for \
+            the time you pick (`tracelogger -w`, wide mode, with priorities), converts the log to \
+            text on the target and brings it to the Mac. Each trace is kept in ~/.qmora/traces \
+            with its `.kev` file, which QNX's own tools can open.
+            """
+        case .traceTimeline:
+            """
+            • **CPU rows** show which thread ran on each CPU, coloured by process. Gaps are idle. \
+            Yellow ticks are interrupts.
+            • **Thread rows**, highest priority first: a full bar while the thread runs, a pale \
+            bar while it is ready but waiting for a CPU, a thin line while it is blocked \
+            (waiting for a message, a reply, a mutex, a timer…).
+            • **Arrows** are messages (orange) and pulses (purple) from the sender to the \
+            thread that received them: QNX's message passing, live.
+
+            A thread that is ready for long while a lower-priority one runs would be a bug in a \
+            real-time system. On QNX you should not find one.
             """
         case .iPhone:
             """
