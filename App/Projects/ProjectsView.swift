@@ -7,12 +7,7 @@ struct ProjectsView: View {
     @Environment(ProjectsModel.self) private var model
     @Environment(TargetsModel.self) private var targets
     @Environment(DebugModel.self) private var debug
-    @State private var isCreating = false
-    @State private var isBrowsing = false
-    @State private var confirmTrash: Project?
-    @State private var expanded: Set<String> = []
-    /// Unfolded folders, as "project id/relative path/".
-    @State private var expandedFolders: Set<String> = []
+    @Environment(Navigation.self) private var nav
 
     // The open file. nil shows the project's README.
     @State private var file: URL?
@@ -44,14 +39,12 @@ struct ProjectsView: View {
                 } description: {
                     Text("Start from a template: each one is a small working QNX program that shows one idea, with a README that explains it.")
                 } actions: {
-                    Button("New Project") { isCreating = true }
+                    Button("New Project") { nav.sheet = .newProject }
                         .buttonStyle(.borderedProminent)
-                    Button("Browse QNX Samples") { isBrowsing = true }
+                    Button("Browse QNX Samples") { nav.sheet = .samples }
                 }
             } else {
                 HStack(spacing: 0) {
-                    navigator.frame(width: 250)
-                    Divider()
                     // The centre never asks for more width than it gets: a minimum that changes with
                     // its content (a long path, a row of buttons) makes AppKit's split view loop
                     // on its constraints and throw.
@@ -74,11 +67,11 @@ struct ProjectsView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { workspaceWidth = $0 }
             }
         }
-        .sectionTitle("Projects", help: .projects)
+        .sectionTitle(project?.name ?? "Projects", help: .projects)
         .toolbar { if let project { projectToolbar(project) } }
         .onAppear {
             model.load()
-            if let id = model.selection { expanded.insert(id) }
+            follow(nav.selection)
             startClangd()
         }
         .onDisappear {
@@ -87,10 +80,18 @@ struct ProjectsView: View {
             clangd = nil
         }
         .onChange(of: model.selection) { _, id in
-            // A project chosen elsewhere (created, imported): show it, close a file from another one.
-            if let id { expanded.insert(id) }
+            // A project chosen elsewhere (created, imported): show it in the sidebar.
+            if let id, nav.selection != .project(id), file.map({ project?.files.contains($0) }) != true {
+                nav.selection = .project(id)
+                nav.expandedProjects.insert(id)
+            }
             if let file, project?.files.contains(file) != true, !isReadOnly { close(file) }
             startClangd()
+        }
+        .onChange(of: nav.selection) { _, item in follow(item) }
+        // A project moved to the Trash: close its file.
+        .onChange(of: model.projects.map(\.id)) {
+            if let file, !FileManager.default.fileExists(atPath: file.path) { close(file) }
         }
         .task { await debugLaunch() }
         // The debugger stopped somewhere: show that file and line.
@@ -99,26 +100,6 @@ struct ProjectsView: View {
                   location.file.standardizedFileURL != file?.standardizedFileURL,
                   FileManager.default.fileExists(atPath: location.file.path) else { return }
             openLocation(location.file, line: location.line)
-        }
-        .sheet(isPresented: $isBrowsing) {
-            GallerySheet { isBrowsing = false }
-        }
-        .sheet(isPresented: $isCreating) {
-            NewProjectSheet(templates: model.templates, targets: targets.targets,
-                            defaultTarget: targets.selection) { name, template, target in
-                model.create(name: name, template: template, targetID: target)
-                isCreating = false
-            } onCancel: { isCreating = false }
-        }
-        .confirmationDialog("Move \(confirmTrash?.name ?? "") to the Trash?",
-                            isPresented: Binding(get: { confirmTrash != nil }, set: { if !$0 { confirmTrash = nil } }),
-                            presenting: confirmTrash) { project in
-            Button("Move to Trash", role: .destructive) {
-                if let file, project.files.contains(file) { close(file) }
-                model.moveToTrash(project)
-            }
-        } message: { project in
-            Text("Moves \(project.folder.path) to the Trash. You can put it back from there.")
         }
         .alert("qMora", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
             Button("OK") {}
@@ -132,65 +113,22 @@ struct ProjectsView: View {
         }
     }
 
-    // MARK: - Navigator
+    // MARK: - Following the sidebar
 
-    private var navigator: some View {
-        VStack(spacing: 0) {
-            ColumnHeader(title: model.projects.count == 1 ? "1 project" : "\(model.projects.count) projects") {
-                Button { isBrowsing = true } label: {
-                    Label("QNX Samples", systemImage: "square.grid.2x2")
-                }
-                .help("Browse and import QNX's official sample apps")
-                Button { isCreating = true } label: {
-                    Image(systemName: "plus")
-                }
-                .help("New project from a template")
-            }
-            Divider()
-            List(selection: navigation) {
-                ForEach(model.projects) { project in
-                    let isOpen = expanded.contains(project.id)
-                    ProjectRow(project: project, template: model.template(for: project),
-                               runtime: model.runtime(project), isExpanded: isOpen) {
-                        withAnimation(.snappy(duration: 0.2)) {
-                            if isOpen { expanded.remove(project.id) } else { expanded.insert(project.id) }
-                        }
-                    }
-                    .tag(NavItem.project(project.id))
-                    .contextMenu {
-                        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([project.folder]) }
-                        Divider()
-                        Button("Move to Trash…", role: .destructive) { confirmTrash = project }
-                    }
-                    if isOpen {
-                        FileRows(nodes: FileNode.tree(project.files, in: project), projectID: project.id,
-                                 depth: 1, expanded: $expandedFolders)
-                    }
-                }
-            }
-            .listStyle(.sidebar)
-        }
-    }
-
-    /// The sidebar selection: a project (its README) or one of its files.
-    private var navigation: Binding<NavItem?> {
-        Binding {
-            if let file { return .file(file) }
-            return model.selection.map(NavItem.project)
-        } set: { item in
-            switch item {
-            case .project(let id):
-                guard save() else { return }
-                if let file { close(file) }
-                model.selection = id
-                expanded.insert(id)
-            case .file(let url):
-                guard let owner = model.projects.first(where: { $0.files.contains(url) }) else { return }
-                model.selection = owner.id
-                open(url)
-            case nil:
-                break
-            }
+    /// The sidebar chose a project (its README) or one of its files.
+    private func follow(_ item: SidebarItem) {
+        switch item {
+        case .project(let id):
+            guard save() else { return }
+            if let file { close(file) }
+            model.selection = id
+            nav.expandedProjects.insert(id)
+        case .file(let url):
+            guard let owner = model.projects.first(where: { $0.files.contains(url) }) else { return }
+            model.selection = owner.id
+            open(url)
+        default:
+            break
         }
     }
 
@@ -218,8 +156,8 @@ struct ProjectsView: View {
                 }
             } else {
                 ProjectOverview(project: project, template: model.template(for: project),
-                                onOpen: { url in navigation.wrappedValue = .file(url) },
-                                onTrash: { confirmTrash = project })
+                                onOpen: { url in nav.selection = .file(url) },
+                                onTrash: { nav.confirmTrashProject = project })
                     .id(project.id)
             }
         } else {
@@ -230,7 +168,7 @@ struct ProjectsView: View {
     private func pathBar(_ project: Project, file: URL) -> some View {
         HStack(spacing: 6) {
             Button {
-                navigation.wrappedValue = .project(project.id)
+                nav.selection = .project(project.id)
             } label: {
                 Label(project.name, systemImage: model.template(for: project)?.symbol ?? "shippingbox")
             }
@@ -327,13 +265,14 @@ struct ProjectsView: View {
     @ToolbarContentBuilder
     private func projectToolbar(_ project: Project) -> some ToolbarContent {
         let runtime = model.runtime(project)
-        ToolbarItem(placement: .primaryAction) { targetPicker(project) }
-        if debug.isActive && debug.projectID == project.id {
-            ToolbarItemGroup(placement: .primaryAction) { debugControls }
+        let debugging = debug.isActive && debug.projectID == project.id
+        // Centre, as in Xcode: where it runs, and what is happening.
+        ToolbarItem(placement: .principal) {
+            ActivityBar(project: project, picker: targetPicker(project))
         }
         ToolbarItemGroup(placement: .primaryAction) {
-            if debug.isActive && debug.projectID == project.id {
-                EmptyView()
+            if debugging {
+                debugControls
             } else if runtime.state == .idle {
                 Button("Build", systemImage: "hammer") {
                     if save() { model.build(project); showOutput = true }
@@ -354,7 +293,8 @@ struct ProjectsView: View {
                     .help("Stop (⌘.)")
             }
         }
-        ToolbarItem(placement: .primaryAction) {
+        ToolbarSpacer(.fixed, placement: .primaryAction)
+        ToolbarItemGroup(placement: .primaryAction) {
             Menu {
                 ForEach(ExternalEditor.installed) { editor in
                     Button(editor.name) { save(); model.open(project, in: editor) }
@@ -365,9 +305,8 @@ struct ProjectsView: View {
             } label: {
                 Label("Open in", systemImage: "arrow.up.forward.app")
             }
+            .menuIndicator(.hidden)
             .help("Open the project in another editor, Finder or Terminal")
-        }
-        ToolbarItem(placement: .primaryAction) {
             Button("QNX in this file", systemImage: "sidebar.right") { withAnimation(.snappy) { showInspector.toggle() } }
                 .disabled(file.map(FileNode.isSource) != true)
                 .help("Show or hide the QNX calls in this file")
@@ -474,11 +413,11 @@ struct ProjectsView: View {
         file = url
         // Unfold the project and the folders down to the file, so it shows as selected.
         if let owner = model.projects.first(where: { $0.files.contains(url) }) {
-            expanded.insert(owner.id)
+            nav.expandedProjects.insert(owner.id)
             var path = ""
             for part in owner.relativePath(url).split(separator: "/").dropLast() {
                 path += part + "/"
-                expandedFolders.insert(owner.id + "/" + path)
+                nav.expandedFolders.insert(owner.id + "/" + path)
             }
         }
     }
@@ -487,7 +426,7 @@ struct ProjectsView: View {
     private func openLocation(_ url: URL, line: Int) {
         let url = url.standardizedFileURL
         if let match = model.projects.lazy.flatMap(\.files).first(where: { $0.standardizedFileURL == url }) {
-            navigation.wrappedValue = .file(match)
+            nav.selection = .file(match)
         } else {
             open(url)
         }
@@ -545,7 +484,7 @@ struct ProjectsView: View {
                 model.create(name: template.title, template: template, targetID: targets.targets.first?.id)
             }
         }
-        if defaults.bool(forKey: "qmoraGallery") { isBrowsing = true }
+        if defaults.bool(forKey: "qmoraGallery") { nav.sheet = .samples }
         if let sampleID = defaults.string(forKey: "qmoraImportSample"),
            let sample = model.catalog?.samples.first(where: { $0.id == sampleID }) {
             if let existing = model.project(forSample: sample) {
@@ -683,105 +622,6 @@ private struct IssueList: View {
         .padding(.vertical, 3)
         .contentShape(.rect)
         .help(issue.message)
-    }
-}
-
-private enum NavItem: Hashable {
-    case project(String)
-    case file(URL)
-}
-
-/// A disclosure arrow centred on its row, which DisclosureGroup can't do for two-line rows.
-private struct Chevron: View {
-    let isExpanded: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: "chevron.right")
-                .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(.secondary)
-                .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                .frame(width: 14, height: 22)
-                .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-/// A project's folders and files in the navigator, drawn flat with indentation. Files are
-/// selectable; clicking a folder folds it.
-private struct FileRows: View {
-    let nodes: [FileNode]
-    let projectID: String
-    let depth: Int
-    @Binding var expanded: Set<String>
-
-    private static let indent: CGFloat = 16
-
-    var body: some View {
-        ForEach(nodes) { node in
-            if let children = node.children {
-                let key = projectID + "/" + node.id
-                let isOpen = expanded.contains(key)
-                let toggle = {
-                    withAnimation(.snappy(duration: 0.2)) {
-                        if isOpen { expanded.remove(key) } else { expanded.insert(key) }
-                    }
-                }
-                HStack(spacing: 4) {
-                    Chevron(isExpanded: isOpen, action: toggle)
-                    Label(node.name, systemImage: "folder")
-                    Spacer(minLength: 0)
-                }
-                .padding(.leading, CGFloat(depth) * Self.indent)
-                .contentShape(.rect)
-                .onTapGesture(perform: toggle)
-                if isOpen {
-                    FileRows(nodes: children, projectID: projectID, depth: depth + 1, expanded: $expanded)
-                }
-            } else if let url = node.url {
-                HStack(spacing: 4) {
-                    Color.clear.frame(width: 14, height: 1)
-                    Label(node.name, systemImage: FileNode.symbol(for: url))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-                .padding(.leading, CGFloat(depth) * Self.indent)
-                .help(node.id)
-                .tag(NavItem.file(url))
-            }
-        }
-    }
-}
-
-// MARK: - Row
-
-private struct ProjectRow: View {
-    let project: Project
-    let template: ProjectTemplate?
-    let runtime: ProjectRuntime
-    let isExpanded: Bool
-    let onToggle: () -> Void
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Chevron(isExpanded: isExpanded, action: onToggle)
-            HStack(spacing: 10) {
-                Image(systemName: template?.symbol ?? (project.isSample ? "shippingbox" : "doc.text"))
-                    .font(.title3)
-                    .foregroundStyle(project.isSample ? Color.orange : Color.accentColor)
-                    .frame(width: 24)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(project.name).font(.headline).lineLimit(2)
-                    Text(runtime.state == .idle ? (template?.title ?? (project.isSample ? "QNX sample" : project.template))
-                         : runtime.state == .building ? "Building…" : "Running…")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
-        .padding(.vertical, 3)
     }
 }
 
@@ -956,7 +796,7 @@ struct MarkdownText: View {
 
 // MARK: - New project
 
-private struct NewProjectSheet: View {
+struct NewProjectSheet: View {
     let templates: [ProjectTemplate]
     let targets: [TargetConfig]
     let onCreate: (String, ProjectTemplate, String?) -> Void
@@ -1047,5 +887,45 @@ private struct TemplateCard: View {
         .background(isSelected ? Color.accentColor.opacity(0.1) : Color.clear, in: .rect(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12)
             .strokeBorder(isSelected ? Color.accentColor : Color.secondary.opacity(0.3), lineWidth: isSelected ? 2 : 1))
+    }
+}
+
+/// The middle of the toolbar: the target the project runs on, and what is happening now.
+private struct ActivityBar<Picker: View>: View {
+    @Environment(ProjectsModel.self) private var model
+    @Environment(DebugModel.self) private var debug
+    let project: Project
+    let picker: Picker
+
+    var body: some View {
+        HStack(spacing: 10) {
+            picker
+                .fixedSize()
+            Divider().frame(height: 16)
+            status
+                .font(.callout)
+                .lineLimit(1)
+                .frame(minWidth: 180, maxWidth: 320, alignment: .leading)
+        }
+        .padding(.horizontal, 6)
+    }
+
+    @ViewBuilder private var status: some View {
+        let runtime = model.runtime(project)
+        if debug.projectID == project.id, debug.state != .idle {
+            DebugStatus(model: debug)
+        } else if runtime.state == .building {
+            HStack(spacing: 6) { ProgressView().controlSize(.mini); Text("Building \(project.name)…") }
+                .foregroundStyle(.secondary)
+        } else if runtime.state == .running {
+            HStack(spacing: 6) { ProgressView().controlSize(.mini); Text("Running…") }
+                .foregroundStyle(.secondary)
+        } else if let result = runtime.lastResult {
+            Label(result.message, systemImage: result.succeeded ? "checkmark.circle.fill" : "xmark.octagon.fill")
+                .foregroundStyle(result.succeeded ? Color.secondary : Color.red)
+                .symbolRenderingMode(.multicolor)
+        } else {
+            Text("Ready").foregroundStyle(.secondary)
+        }
     }
 }

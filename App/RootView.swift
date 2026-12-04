@@ -1,165 +1,118 @@
 import SwiftUI
 
-/// The areas of the app, shown in the sidebar. Home and Lab hold tabs.
-enum Area: String, CaseIterable, Identifiable {
-    case home, targets, projects, lab
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .home: "Home"
-        case .targets: "Targets"
-        case .projects: "Projects"
-        case .lab: "Lab"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .home: "house"
-        case .targets: "cpu"
-        case .projects: "hammer"
-        case .lab: "flask"
-        }
-    }
-}
-
-/// Home: what you set up once. The Mac and the iPhone, then the AI assistants.
-enum HomeTab: String, CaseIterable, Identifiable {
-    case setup, ai
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .setup: "Mac and iPhone Setup"
-        case .ai: "AI Assistants"
-        }
-    }
-}
-
-/// Lab: experiments that show what QNX does differently. Priorities, and the microkernel.
-enum LabTab: String, CaseIterable, Identifiable {
-    case realtime, resilience, trace
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .realtime: "Real-time"
-        case .resilience: "Resilience"
-        case .trace: "Kernel Trace"
-        }
-    }
-}
-
+/// The main window: the sidebar with every place in qMora, and the page it has selected.
 struct RootView: View {
-    @SceneStorage("area") private var area: Area = .home
-    @SceneStorage("homeTab") private var homeTab: HomeTab = .setup
-    @SceneStorage("labTab") private var labTab: LabTab = .realtime
-    @State private var focusPhone = false
+    @Environment(Navigation.self) private var nav
+    @Environment(ProjectsModel.self) private var projects
+    @Environment(TargetsModel.self) private var targets
+    @State private var search = ""
+    @Environment(\.openWindow) private var openWindow
+    @State private var columns: NavigationSplitViewVisibility = .all
 
     var body: some View {
-        NavigationSplitView {
-            List(selection: Binding($area)) {
-                ForEach(Area.allCases) { item in
-                    Label(item.title, systemImage: item.symbol)
-                        .tag(item)
-                }
-            }
-            .navigationSplitViewColumnWidth(min: 180, ideal: 200)
-            .safeAreaInset(edge: .bottom) { settingsButton }
+        @Bindable var nav = nav
+        NavigationSplitView(columnVisibility: $columns) {
+            Sidebar()
+                .navigationSplitViewColumnWidth(min: 210, ideal: 250, max: 340)
         } detail: {
             detail
         }
-        .onAppear { if let name = UserDefaults.standard.string(forKey: "qmoraArea") { open(name) } }
+        .searchable(text: $search, placement: .sidebar, prompt: "Search QNX docs")
+        .onSubmit(of: .search) {
+            let query = search.trimmingCharacters(in: .whitespaces)
+            if !query.isEmpty { nav.searchDocs(query) }
+        }
+        .onAppear {
+            if projects.projects.isEmpty { projects.load() }
+            if let name = UserDefaults.standard.string(forKey: "qmoraArea") { nav.open(name, projects: projects, targets: targets) }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .qmoraOpenArea)) { note in
-            if let name = note.object as? String { open(name) }
+            if let name = note.object as? String { nav.open(name, projects: projects, targets: targets) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .qmoraOpenHelp)) { _ in openWindow(id: "help") }
+        .sheet(item: $nav.sheet) { sheet in
+            switch sheet {
+            case .newProject:
+                NewProjectSheet(templates: projects.templates, targets: targets.targets,
+                                defaultTarget: targets.selection) { name, template, target in
+                    projects.create(name: name, template: template, targetID: target)
+                    nav.sheet = nil
+                } onCancel: { nav.sheet = nil }
+            case .samples:
+                GallerySheet { nav.sheet = nil }
+            case .newTarget:
+                TargetSettingsSheet(mode: .create) { name, cpus, memory in
+                    targets.create(name: name, cpus: cpus, memoryMB: memory)
+                    if let id = targets.selection { nav.selection = .target(id) }
+                    nav.sheet = nil
+                } onCancel: { nav.sheet = nil }
+            case .editTarget(let target):
+                TargetSettingsSheet(mode: .edit(target)) { name, cpus, memory in
+                    targets.update(target, name: name, cpus: cpus, memoryMB: memory)
+                    nav.sheet = nil
+                } onCancel: { nav.sheet = nil }
+            }
+        }
+        .confirmationDialog("Move \(nav.confirmTrashProject?.name ?? "") to the Trash?",
+                            isPresented: Binding(get: { nav.confirmTrashProject != nil }, set: { if !$0 { nav.confirmTrashProject = nil } }),
+                            presenting: nav.confirmTrashProject) { project in
+            Button("Move to Trash", role: .destructive) {
+                projects.moveToTrash(project)
+                if nav.selection == .project(project.id) || isFile(of: project) { nav.go(.overview) }
+            }
+        } message: { project in
+            Text("Moves \(project.folder.path) to the Trash. You can put it back from there.")
+        }
+        .confirmationDialog("Delete \(nav.confirmDeleteTarget?.name ?? "")?",
+                            isPresented: Binding(get: { nav.confirmDeleteTarget != nil }, set: { if !$0 { nav.confirmDeleteTarget = nil } }),
+                            presenting: nav.confirmDeleteTarget) { target in
+            Button("Delete", role: .destructive) {
+                targets.delete(target)
+                if nav.selection == .target(target.id) { nav.go(.overview) }
+            }
+        } message: { _ in
+            Text("Deletes this target's disk image and everything saved on it.")
+        }
+        .alert("qMora", isPresented: Binding(get: { targets.message != nil }, set: { if !$0 { targets.message = nil } })) {
+            Button("OK") {}
+        } message: {
+            Text(targets.message ?? "")
         }
     }
 
-    private var settingsButton: some View {
-        SettingsLink {
-            Label("Settings", systemImage: "gearshape")
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, 10)
-        .padding(.bottom, 10)
-        .help("Theme, editor font size and iPhone sharing (⌘,)")
+    private func isFile(of project: Project) -> Bool {
+        if case .file(let url) = nav.selection { return url.path.hasPrefix(project.folder.path) }
+        return false
     }
 
     @ViewBuilder private var detail: some View {
-        switch area {
-        case .home:
-            Group {
-                switch homeTab {
-                case .setup: SetupView(focusPhone: $focusPhone)
-                case .ai: AIView()
-                }
-            }
-            .tabPicker($homeTab)
-        case .targets: TargetsView()
-        case .projects: ProjectsView()
-        case .lab:
-            Group {
-                switch labTab {
-                case .realtime: RealtimeView()
-                case .resilience: ResilienceView()
-                case .trace: TraceView()
-                }
-            }
-            .tabPicker($labTab)
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) { PhoneBadge { showPhone() } }
+        switch nav.selection {
+        case .project, .file:
+            ProjectsView()
+        case .target(let id):
+            TargetsView(targetID: id)
+                .sectionTitle(targets.targets.first { $0.id == id }?.name ?? "Target", help: .targets)
+        case .page(let page):
+            switch page {
+            case .overview: OverviewView()
+            case .realtime: RealtimeView().labToolbar(nav)
+            case .resilience: ResilienceView().labToolbar(nav)
+            case .trace: TraceView().labToolbar(nav)
+            case .docs: DocsView()
+            case .ai: AIView()
+            case .setup: SetupView(focusPhone: Bindable(nav).focusPhone)
             }
         }
-    }
-
-    /// `open qMora.app --args -qmoraArea targets` opens a section directly. The old section
-    /// names (setup, ai, realtime, resilience, code) still work and open the right tab.
-    private func open(_ name: String) {
-        if name == "iphone" { showPhone() }
-        if name == "code" { area = .projects } // Code is now part of Projects
-        if let item = Area(rawValue: name) { area = item }
-        if let tab = HomeTab(rawValue: name) { area = .home; homeTab = tab }
-        if let tab = LabTab(rawValue: name) { area = .lab; labTab = tab }
-    }
-
-    private func showPhone() {
-        area = .home
-        homeTab = .setup
-        focusPhone = true
     }
 }
 
 private extension View {
-    /// The tabs of an area, as a segmented control in the middle of the toolbar.
-    func tabPicker<Tab: CaseIterable & Identifiable & Hashable & RawRepresentable>(_ selection: Binding<Tab>) -> some View
-    where Tab.AllCases: RandomAccessCollection, Tab.RawValue == String {
+    /// The Lab's experiments can be watched live on the iPhone.
+    func labToolbar(_ nav: Navigation) -> some View {
         toolbar {
-            ToolbarItem(placement: .principal) {
-                Picker("Section", selection: selection) {
-                    ForEach(Tab.allCases) { tab in Text(Self.title(of: tab)).tag(tab) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
+            ToolbarItem(placement: .primaryAction) {
+                PhoneBadge { nav.go(.setup); nav.focusPhone = true }
             }
         }
-    }
-
-    static func title<Tab>(of tab: Tab) -> String {
-        if let tab = tab as? HomeTab { return tab.title }
-        if let tab = tab as? LabTab { return tab.title }
-        return "\(tab)"
-    }
-}
-
-private extension Binding where Value == Area? {
-    /// Sidebar selection needs an optional binding; the stored area never becomes nil.
-    init(_ source: Binding<Area>) {
-        self.init(get: { source.wrappedValue }, set: { if let v = $0 { source.wrappedValue = v } })
     }
 }

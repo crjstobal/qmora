@@ -2,8 +2,8 @@ import SwiftUI
 
 struct TargetsView: View {
     @Environment(TargetsModel.self) private var model
-    @State private var sheet: SettingsSheetMode?
-    @State private var confirmDelete: TargetConfig?
+    @Environment(Navigation.self) private var nav
+    let targetID: String
 
     var body: some View {
         Group {
@@ -12,95 +12,21 @@ struct TargetsView: View {
                     Label("QNX is not installed yet", systemImage: "cpu")
                 } description: {
                     Text("Install QNX SDP 8.0 in Setup, then create a target here.")
-                }
-            } else if model.targets.isEmpty {
-                ContentUnavailableView {
-                    Label("No targets", systemImage: "cpu")
-                } description: {
-                    Text("A target is a QNX 8.0 machine your programs run on. qMora emulates it with QEMU on this Mac.")
                 } actions: {
-                    Button("Create Target") { sheet = .create }
-                        .buttonStyle(.borderedProminent)
+                    Button("Open Setup") { nav.go(.setup) }
                 }
+            } else if let target = model.targets.first(where: { $0.id == targetID }) {
+                TargetDetail(target: target, runtime: model.runtime(target),
+                             onSettings: { nav.sheet = .editTarget(target) },
+                             onDelete: { nav.confirmDeleteTarget = target })
+                    .id(target.id)
             } else {
-                HStack(spacing: 0) {
-                    sidebar
-                    Divider()
-                    detail
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
+                ContentUnavailableView("Select a target", systemImage: "cpu")
             }
         }
-        .sectionTitle("Targets", help: .targets)
-        .onAppear { if model.targets.isEmpty { model.load() } }
+        .onAppear { model.selection = targetID }
+        .onChange(of: targetID) { _, id in model.selection = id }
         .task { await debugLaunch() }
-        .sheet(item: $sheet) { mode in
-            TargetSettingsSheet(mode: mode) { name, cpus, memory in
-                switch mode {
-                case .create: model.create(name: name, cpus: cpus, memoryMB: memory)
-                case .edit(let target): model.update(target, name: name, cpus: cpus, memoryMB: memory)
-                }
-                sheet = nil
-            } onCancel: { sheet = nil }
-        }
-        .confirmationDialog("Delete \(confirmDelete?.name ?? "")?",
-                            isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }),
-                            presenting: confirmDelete) { target in
-            Button("Delete", role: .destructive) { model.delete(target) }
-        } message: { _ in
-            Text("Deletes this target's disk image and everything saved on it.")
-        }
-        .alert("qMora", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
-            Button("OK") {}
-        } message: {
-            Text(model.message ?? "")
-        }
-    }
-
-    private var sidebar: some View {
-        VStack(spacing: 0) {
-            ColumnHeader(title: model.targets.count == 1 ? "1 target" : "\(model.targets.count) targets") {
-                Button { sheet = .create } label: { Image(systemName: "plus") }
-                    .disabled(!model.sdkInstalled)
-                    .help("New target")
-            }
-            Divider()
-            // Clicking empty space must not clear the selection (the detail would go blank).
-            List(selection: Binding(get: { model.selection }, set: { if let id = $0 { model.selection = id } })) {
-                ForEach(model.targets) { target in
-                    TargetRow(target: target, runtime: model.runtime(target))
-                        .tag(target.id)
-                        .contextMenu {
-                            Button("Settings…") { sheet = .edit(target) }
-                                .disabled(model.runtime(target).state.isBusy)
-                            Button("Delete…", role: .destructive) { confirmDelete = target }
-                                .disabled(model.runtime(target).state.isBusy)
-                        }
-                }
-            }
-            Divider()
-            HStack(spacing: 6) {
-                Text("Raspberry Pi and other boards")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                HelpButton(.realDevices).font(.caption)
-                Spacer()
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-        }
-        .frame(width: 240)
-    }
-
-    @ViewBuilder private var detail: some View {
-        if let id = model.selection, let target = model.targets.first(where: { $0.id == id }) {
-            TargetDetail(target: target, runtime: model.runtime(target),
-                         onSettings: { sheet = .edit(target) },
-                         onDelete: { confirmDelete = target })
-                .id(target.id)
-        } else {
-            ContentUnavailableView("Select a target", systemImage: "cpu")
-        }
     }
 
     /// `open qMora.app --args -qmoraArea targets -qmoraStartTarget default,robot-arm -qmoraRunTest YES`
@@ -112,7 +38,7 @@ struct TargetsView: View {
         let chosen = ids.compactMap { id in model.targets.first { $0.id == id } }
         guard let target = chosen.last else { return }
         for other in chosen { model.start(other) }
-        model.selection = target.id
+        nav.selection = .target(target.id)
         guard defaults.bool(forKey: "qmoraRunTest") else { return }
         let runtime = model.runtime(target)
         while runtime.state != .ready {
@@ -125,33 +51,14 @@ struct TargetsView: View {
     }
 }
 
-// MARK: - List row
-
-private struct TargetRow: View {
-    let target: TargetConfig
-    let runtime: TargetRuntime
-
-    var body: some View {
-        HStack(spacing: 10) {
-            StatusDot(state: runtime.state)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(target.name).font(.headline)
-                Text(verbatim: "\(target.summary) · \(runtime.state.title)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .padding(.vertical, 4)
-    }
-}
-
 struct StatusDot: View {
     let state: TargetRuntime.State
+    var size: CGFloat = 9
 
     var body: some View {
         Circle()
             .fill(state.color)
-            .frame(width: 9, height: 9)
+            .frame(width: size, height: size)
             .overlay {
                 if state == .booting || state == .building {
                     Circle().stroke(state.color.opacity(0.5), lineWidth: 2).scaleEffect(1.8)
@@ -389,7 +296,7 @@ enum SettingsSheetMode: Identifiable {
     }
 }
 
-private struct TargetSettingsSheet: View {
+struct TargetSettingsSheet: View {
     let mode: SettingsSheetMode
     @State private var name: String
     @State private var cpus: Int

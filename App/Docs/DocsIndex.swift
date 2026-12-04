@@ -109,6 +109,32 @@ final class DocsIndex: @unchecked Sendable {
         return (hits, !keywordIDs.isEmpty)
     }
 
+    /// The books in the index, largest first, each with its "About this guide" page (or its first).
+    func books(limit: Int) -> [(title: String, pages: Int, path: String)] {
+        var statement: OpaquePointer?
+        let sql = """
+            SELECT book, COUNT(*), COALESCE(MAX(CASE WHEN path LIKE '%/topic/about.html' THEN path END), MIN(path))
+            FROM pages WHERE book != '' GROUP BY book ORDER BY 2 DESC LIMIT \(limit)
+            """
+        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { return [] }
+        defer { sqlite3_finalize(statement) }
+        var books: [(String, Int, String)] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            books.append((Self.text(statement, 0), Int(sqlite3_column_int64(statement, 1)), Self.text(statement, 2)))
+        }
+        return books
+    }
+
+    /// The page's title and book, for the reader's header.
+    func pageInfo(_ path: String) -> (title: String, book: String)? {
+        var statement: OpaquePointer?
+        sqlite3_prepare_v2(db, "SELECT title, book FROM pages WHERE path = ?", -1, &statement, nil)
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_text(statement, 1, path, -1, Self.transient)
+        guard sqlite3_step(statement) == SQLITE_ROW else { return nil }
+        return (Self.text(statement, 0), Self.text(statement, 1))
+    }
+
     func page(_ path: String) throws -> String {
         var statement: OpaquePointer?
         sqlite3_prepare_v2(db, "SELECT title, book, text FROM pages WHERE path = ?", -1, &statement, nil)

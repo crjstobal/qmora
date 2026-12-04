@@ -10,6 +10,7 @@ struct QMoraApp: App {
     @State private var resilience = ResilienceModel()
     @State private var trace = TraceModel()
     @State private var debug = DebugModel()
+    @State private var nav = Navigation()
 
     var body: some Scene {
         // One window: qmora:// links (from qmora-mcp) go to it instead of opening new ones.
@@ -22,12 +23,23 @@ struct QMoraApp: App {
                 .environment(resilience)
                 .environment(trace)
                 .environment(debug)
+                .environment(nav)
                 .frame(minWidth: 1000, minHeight: 640)
                 // No blue focus ring on whichever control happens to get keyboard focus first.
                 .focusEffectDisabled()
                 .onOpenURL { handle($0) }
         }
-        .defaultSize(width: 1200, height: 780)
+        .defaultSize(width: 1280, height: 820)
+        .commands { QMoraCommands(nav: nav, projects: projects, targets: targets) }
+
+        // Help > qMora Help: every explanation behind the app's (?) buttons, in one place.
+        Window("qMora Help", id: "help") {
+            HelpWindow()
+                .environment(nav)
+                .frame(minWidth: 760, minHeight: 520)
+        }
+        .defaultSize(width: 900, height: 640)
+        .windowToolbarStyle(.unified)
 
         Settings {
             PreferencesView()
@@ -49,6 +61,12 @@ struct QMoraApp: App {
             return
         }
         if url.host == "appearance" { Preferences.applyAppearance(); return }
+        if url.host == "help" { NotificationCenter.default.post(name: .qmoraOpenHelp, object: nil); return }
+        // qmora://docs?q=MsgSend: what the sidebar's search field does.
+        if url.host == "docs", let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first?.value {
+            nav.searchDocs(query)
+            return
+        }
         // qmora://debug?do=continue|pause|over|into|out|stop: the debugger's buttons, for tests.
         if url.host == "debug", let action = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first?.value {
             switch action {
@@ -73,4 +91,5 @@ struct QMoraApp: App {
 
 extension Notification.Name {
     static let qmoraOpenArea = Notification.Name("qmoraOpenArea")
+    static let qmoraOpenHelp = Notification.Name("qmoraOpenHelp")
 }

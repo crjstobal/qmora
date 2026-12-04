@@ -1,0 +1,255 @@
+import SwiftUI
+
+/// The window's sidebar: every place in qMora, with the projects (and their files) and the
+/// targets listed in it, as Xcode lists a project's files.
+struct Sidebar: View {
+    @Environment(Navigation.self) private var nav
+    @Environment(ProjectsModel.self) private var projects
+    @Environment(TargetsModel.self) private var targets
+
+    var body: some View {
+        @Bindable var nav = nav
+        List(selection: selection) {
+            row(.overview)
+
+            Section {
+                ForEach(projects.projects) { project in
+                    ProjectSidebarRow(project: project)
+                }
+                if projects.projects.isEmpty {
+                    Button { nav.sheet = .newProject } label: {
+                        Label("New Project…", systemImage: "plus")
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                }
+            } header: {
+                header("Projects") {
+                    Menu {
+                        Button("New Project…") { nav.sheet = .newProject }
+                        Button("Import a QNX Sample…") { nav.sheet = .samples }
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help("New project, or import one of QNX's official samples")
+                }
+            }
+
+            Section {
+                ForEach(targets.targets) { target in
+                    TargetSidebarRow(target: target, runtime: targets.runtime(target))
+                }
+            } header: {
+                header("Targets") {
+                    Button { nav.sheet = .newTarget } label: { Image(systemName: "plus") }
+                        .buttonStyle(.plain)
+                        .disabled(!targets.sdkInstalled)
+                        .help("New target: an emulated QNX 8.0 machine")
+                }
+            }
+
+            Section("Lab") {
+                row(.realtime)
+                row(.resilience)
+                row(.trace)
+            }
+
+            Section("Learn") {
+                row(.docs)
+                row(.ai)
+            }
+        }
+        .listStyle(.sidebar)
+        .safeAreaInset(edge: .bottom, spacing: 0) { footer }
+    }
+
+    /// The List only reports changes; pages, projects, files and targets all live in one value.
+    private var selection: Binding<SidebarItem?> {
+        Binding { nav.selection } set: { item in
+            guard let item else { return }
+            nav.selection = item
+        }
+    }
+
+    private func row(_ page: Page) -> some View {
+        Label(page.title, systemImage: page.sidebarSymbol)
+            .tag(SidebarItem.page(page))
+    }
+
+    private func header<Actions: View>(_ title: String, @ViewBuilder actions: () -> Actions) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            actions()
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var footer: some View {
+        VStack(spacing: 2) {
+            footerButton(.setup)
+            SettingsLink {
+                Label("Settings", systemImage: "gearshape")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .help("Theme, editor font size and iPhone sharing (⌘,)")
+        }
+        .padding(.horizontal, 10)
+        .padding(.bottom, 10)
+    }
+
+    /// Setup sits at the bottom: done once, visited rarely.
+    private func footerButton(_ page: Page) -> some View {
+        let selected = nav.page == page
+        return Button { nav.go(page) } label: {
+            HStack {
+                Label("Setup", systemImage: page.sidebarSymbol)
+                Spacer()
+                if !targets.sdkInstalled {
+                    Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(selected ? Color.primary.opacity(0.1) : .clear, in: .rect(cornerRadius: 8))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(selected ? .primary : .secondary)
+        .help("Install and check QEMU, the QNX SDK and your targets; connect your iPhone")
+    }
+}
+
+// MARK: - Projects
+
+/// A project, unfolding into its folders and files.
+private struct ProjectSidebarRow: View {
+    @Environment(Navigation.self) private var nav
+    @Environment(ProjectsModel.self) private var model
+    let project: Project
+
+    var body: some View {
+        DisclosureGroup(isExpanded: expanded) {
+            FileSidebarRows(nodes: FileNode.tree(project.files, in: project), projectID: project.id)
+        } label: {
+            let runtime = model.runtime(project)
+            HStack(spacing: 0) {
+                Label {
+                    Text(project.name).lineLimit(1)
+                } icon: {
+                    Image(systemName: model.template(for: project)?.symbol ?? (project.isSample ? "shippingbox" : "doc.text"))
+                        .foregroundStyle(project.isSample ? Color.orange : Palette.projects.color)
+                }
+                Spacer(minLength: 4)
+                if runtime.state != .idle {
+                    ProgressView().controlSize(.mini)
+                } else if let result = runtime.lastResult, !result.succeeded {
+                    Image(systemName: "xmark.octagon.fill").foregroundStyle(.red).font(.caption)
+                }
+            }
+            .help(project.isSample ? "\(project.name) · QNX sample" : project.name)
+            .contextMenu {
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([project.folder]) }
+                Divider()
+                Button("Move to Trash…", role: .destructive) { nav.confirmTrashProject = project }
+            }
+            .tag(SidebarItem.project(project.id))
+        }
+    }
+
+    private var expanded: Binding<Bool> {
+        Binding {
+            nav.expandedProjects.contains(project.id)
+        } set: { open in
+            if open { nav.expandedProjects.insert(project.id) } else { nav.expandedProjects.remove(project.id) }
+        }
+    }
+}
+
+private struct FileSidebarRows: View {
+    @Environment(Navigation.self) private var nav
+    let nodes: [FileNode]
+    let projectID: String
+
+    var body: some View {
+        ForEach(nodes) { node in
+            if let children = node.children {
+                DisclosureGroup(isExpanded: expanded(projectID + "/" + node.id)) {
+                    FileSidebarRows(nodes: children, projectID: projectID)
+                } label: {
+                    Label(node.name, systemImage: "folder")
+                }
+            } else if let url = node.url {
+                Label(node.name, systemImage: FileNode.symbol(for: url))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(node.id)
+                    .tag(SidebarItem.file(url))
+            }
+        }
+    }
+
+    private func expanded(_ key: String) -> Binding<Bool> {
+        Binding {
+            nav.expandedFolders.contains(key)
+        } set: { open in
+            if open { nav.expandedFolders.insert(key) } else { nav.expandedFolders.remove(key) }
+        }
+    }
+}
+
+// MARK: - Targets
+
+private struct TargetSidebarRow: View {
+    @Environment(Navigation.self) private var nav
+    @Environment(TargetsModel.self) private var model
+    let target: TargetConfig
+    let runtime: TargetRuntime
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Label {
+                Text(target.name).lineLimit(1)
+            } icon: {
+                Image(systemName: "cpu")
+                    .foregroundStyle(Palette.targets.color)
+                    .overlay(alignment: .bottomTrailing) {
+                        StatusDot(state: runtime.state, size: 7)
+                            .offset(x: 3, y: 2)
+                    }
+            }
+            Spacer(minLength: 4)
+            if runtime.state != .off {
+                Text(runtime.state.title)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .help("\(target.name) · \(target.summary) · \(runtime.state.title)")
+        .contextMenu {
+            if runtime.state.isRunning {
+                Button("Stop") { model.stop(target) }
+            } else {
+                Button("Start") { model.start(target) }
+                    .disabled(runtime.state.isBusy)
+            }
+            Divider()
+            Button("Settings…") { nav.sheet = .editTarget(target) }
+                .disabled(runtime.state.isBusy)
+            Button("Delete…", role: .destructive) { nav.confirmDeleteTarget = target }
+                .disabled(runtime.state.isBusy)
+        }
+        .tag(SidebarItem.target(target.id))
+    }
+}
