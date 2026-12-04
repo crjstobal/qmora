@@ -59,6 +59,12 @@ extension View {
         background(Backdrop(tint: tint))
     }
 
+    /// The card surface without padding, for views that set their own.
+    func surface(_ radius: CGFloat = 12) -> some View {
+        background(.cardSurface, in: .rect(cornerRadius: radius))
+            .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(.primary.opacity(0.07)))
+    }
+
     /// A raised card in the content layer.
     func card(padding: CGFloat = 16, radius: CGFloat = 14) -> some View {
         self.padding(padding)

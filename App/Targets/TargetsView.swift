@@ -51,6 +51,17 @@ struct TargetsView: View {
     }
 }
 
+/// A label whose icon is a small dot in the given colour.
+struct StatusLabelStyle: LabelStyle {
+    let color: Color
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 6) {
+            Circle().fill(color).frame(width: 7, height: 7)
+            configuration.title
+        }
+    }
+}
+
 struct StatusDot: View {
     let state: TargetRuntime.State
     var size: CGFloat = 9
@@ -89,56 +100,74 @@ private struct TargetDetail: View {
     let onDelete: () -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 20) {
-                header
-                actions
-                if case .failed(let reason) = runtime.state {
-                    Label(reason, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
+        VStack(alignment: .leading, spacing: 20) {
+            header
+            actions
+            if case .failed(let reason) = runtime.state {
+                Label(reason, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+            }
+            vitals
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 6) {
+                    Image(systemName: "terminal").foregroundStyle(.secondary)
+                    Text("Console").font(.subheadline.weight(.semibold))
+                    HelpButton(.console)
+                    Spacer()
+                    Text(verbatim: "serial · \(target.id)")
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.tertiary)
                 }
-                vitals
+                .padding(.horizontal, 14)
+                .frame(height: 34)
+                ConsoleView(lines: runtime.console)
             }
-            .padding(24)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Divider()
-            HStack(spacing: 6) {
-                Text("Console").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                HelpButton(.console).font(.caption)
-                Spacer()
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            ConsoleView(lines: runtime.console)
+            .background(Color(nsColor: .textBackgroundColor).opacity(0.6))
+            .clipShape(.rect(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.primary.opacity(0.08)))
         }
+        .padding(.horizontal, 28)
+        .padding(.top, 18)
+        .padding(.bottom, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .backdrop(Palette.targets)
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(target.name).font(.largeTitle.bold())
-                Text(runtime.state.title)
-                    .font(.callout.weight(.medium))
-                    .padding(.horizontal, 10).padding(.vertical, 3)
-                    .background(runtime.state.color.opacity(0.15), in: .capsule)
-                    .foregroundStyle(runtime.state.color)
-            }
-            HStack(spacing: 6) {
-                Text(verbatim: "QNX 8.0 · \(TargetConfig.machineSummary)")
-                HelpButton(.emulation)
-                Text(verbatim: "· \(target.summary)")
-                HelpButton(.targetSize)
-                Text(verbatim: "· ssh localhost:\(target.sshPort)")
-                HelpButton(.sshPort)
-                if runtime.state == .ready {
-                    Text(verbatim: "· iPhone \(PhoneLink.address(for: target))")
-                        .textSelection(.enabled)
-                    HelpButton(.iPhone)
-                }
-            }
-            .font(.callout)
-            .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 4) {
+            titleRow
+            specs.padding(.leading, 68)
         }
+    }
+
+    private var titleRow: some View {
+        PageHeader(title: target.name, symbol: "cpu", tint: Palette.targets, help: .targets) {
+            Label(runtime.state.title, systemImage: "circle.fill")
+                .labelStyle(StatusLabelStyle(color: runtime.state.color))
+                .font(.callout.weight(.medium))
+                .padding(.horizontal, 12).padding(.vertical, 5)
+                .background(runtime.state.color.opacity(0.14), in: .capsule)
+                .foregroundStyle(runtime.state.color)
+        }
+    }
+
+    private var specs: some View {
+        HStack(spacing: 6) {
+            Text(verbatim: "QNX 8.0 · \(TargetConfig.machineSummary)")
+            HelpButton(.emulation)
+            Text(verbatim: "· \(target.summary)")
+            HelpButton(.targetSize)
+            Text(verbatim: "· ssh localhost:\(target.sshPort)")
+            HelpButton(.sshPort)
+            if runtime.state == .ready {
+                Text(verbatim: "· iPhone \(PhoneLink.address(for: target))")
+                    .textSelection(.enabled)
+                HelpButton(.iPhone)
+            }
+        }
+        .font(.callout)
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var actions: some View {
@@ -184,10 +213,7 @@ private struct TargetDetail: View {
     @ViewBuilder private var vitals: some View {
         let info = runtime.info
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Text("Live from QNX").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                HelpButton(.vitals).font(.caption)
-            }
+            SectionHeading(title: "Live from QNX", symbol: "waveform", help: .vitals)
             HStack(spacing: 12) {
                 VitalCard(title: "Boot time", value: runtime.bootSeconds.map { String(format: "%.1f s", $0) } ?? "–",
                           symbol: "bolt")
@@ -229,9 +255,8 @@ private struct VitalCard: View {
                 ProgressView(value: fraction).controlSize(.mini)
             }
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, minHeight: 74, alignment: .topLeading)
-        .background(.background.secondary, in: .rect(cornerRadius: 10))
+        .frame(maxWidth: .infinity, minHeight: 50, alignment: .topLeading)
+        .card(padding: 12, radius: 12)
         .animation(.smooth, value: value)
     }
 }
@@ -441,17 +466,5 @@ extension View {
     /// Puts the section's name and a (?) button where the window title goes.
     func sectionTitle(_ title: String, help topic: HelpTopic) -> some View {
         navigationTitle(title)
-            .toolbar(removing: .title)
-            .toolbar {
-                ToolbarItem(placement: .navigation) {
-                    HStack(spacing: 6) {
-                        Text(title).font(.title3.weight(.semibold))
-                        HelpButton(topic)
-                    }
-                    .padding(.horizontal, 6)
-                }
-                .sharedBackgroundVisibility(.hidden)
-                ToolbarSpacer(.flexible)
-            }
     }
 }

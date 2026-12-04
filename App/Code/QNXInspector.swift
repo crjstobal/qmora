@@ -76,7 +76,7 @@ struct QNXInspector: View {
         }
         .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: .rect(cornerRadius: 8))
+        .surface(8)
         .contentShape(.rect)
     }
 }

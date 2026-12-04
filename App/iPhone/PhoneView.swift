@@ -69,7 +69,7 @@ struct PhoneSetupSection: View {
                     if target.id != targets.targets.last?.id { Divider().padding(.leading, 52) }
                 }
             }
-            .background(.background.secondary, in: .rect(cornerRadius: 12))
+            .surface(12)
             Text("The phone finds them on its own (Bonjour) when it's on the same Wi-Fi as this Mac.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
@@ -89,7 +89,7 @@ struct PhoneSetupSection: View {
                 .truncationMode(.middle)
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.background.secondary, in: .rect(cornerRadius: 8))
+                .surface(8)
             Button("Show qmora-status in Finder", systemImage: "folder") {
                 let binary = AgentPrograms.binaries.appending(path: "qmora-status")
                 if FileManager.default.fileExists(atPath: binary.path) {

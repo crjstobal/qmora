@@ -400,7 +400,7 @@ struct ProjectsView: View {
 
     /// The QNX panel: asked for, a source file open, and room for it beside a usable editor.
     private var inspectorShown: Bool {
-        showInspector && file.map(FileNode.isSource) == true && workspaceWidth >= 250 + 420 + 280
+        showInspector && file.map(FileNode.isSource) == true && workspaceWidth >= 420 + 280
     }
 
     // MARK: - Opening and saving
@@ -413,6 +413,7 @@ struct ProjectsView: View {
         file = url
         // Unfold the project and the folders down to the file, so it shows as selected.
         if let owner = model.projects.first(where: { $0.files.contains(url) }) {
+            if nav.selection != .file(url) { nav.selection = .file(url) }
             nav.expandedProjects.insert(owner.id)
             var path = ""
             for part in owner.relativePath(url).split(separator: "/").dropLast() {
@@ -673,12 +674,15 @@ private struct ProjectOverview: View {
         }
         .scrollIndicators(.never)
         .edgeFade(top: false)
+        .backdrop(project.isSample ? Palette.amber : Palette.projects)
     }
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(project.name).font(.largeTitle.bold())
+            HStack(alignment: .center, spacing: 12) {
+                IconTile(symbol: template?.symbol ?? (project.isSample ? "shippingbox" : "doc.text"),
+                         tint: project.isSample ? Palette.amber : Palette.projects, size: 46)
+                Text(project.name).font(.system(size: 26, weight: .bold, design: .rounded))
                 if project.isSample {
                     Label("QNX sample", systemImage: "shippingbox")
                         .font(.callout.weight(.medium))
@@ -782,7 +786,7 @@ struct MarkdownText: View {
                         .font(.callout.monospaced())
                         .padding(10)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(.background.secondary, in: .rect(cornerRadius: 8))
+                        .surface(8)
                 }
             }
         }

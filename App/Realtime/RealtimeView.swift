@@ -39,6 +39,7 @@ struct RealtimeView: View {
                 }
             }
         }
+        .backdrop(Page.realtime.tint)
         .sectionTitle("Real-time", help: .realtime)
         .onAppear {
             if model.targetID == nil || !targets.targets.contains(where: { $0.id == model.targetID }) {
@@ -54,13 +55,8 @@ struct RealtimeView: View {
     // MARK: Header and controls
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Does the control loop react on time?")
-                .font(.title2.weight(.semibold))
-            Text("A sensor fires every millisecond and a control loop on QNX must react to it. Add load, change the loop's priority, and watch its response time.")
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
+        PageHeader(title: "Does the control loop react on time?", symbol: Page.realtime.symbol, tint: Page.realtime.tint,
+                   subtitle: "A sensor fires every millisecond and a control loop on QNX must react to it. Add load, change the loop's priority, and watch its response time.", help: Page.realtime.help)
     }
 
     private var controls: some View {
@@ -401,7 +397,7 @@ private struct Card<Content: View>: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: .rect(cornerRadius: 12))
+        .surface(12)
     }
 }
 
@@ -420,7 +416,7 @@ private struct SettingCard<Content: View>: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: .rect(cornerRadius: 10))
+        .surface(10)
     }
 }
 
@@ -444,7 +440,7 @@ private struct StatTile: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, minHeight: 80, alignment: .topLeading)
-        .background(.background.secondary, in: .rect(cornerRadius: 10))
+        .surface(10)
         .animation(.smooth, value: value)
     }
 }

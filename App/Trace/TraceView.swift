@@ -34,6 +34,7 @@ struct TraceView: View {
                 .scrollIndicators(.never)
             }
         }
+        .backdrop(Page.trace.tint)
         .sectionTitle("Kernel Trace", help: .kernelTrace)
         .toolbar { ToolbarItem(placement: .primaryAction) { savedTraces } }
         .onAppear {
@@ -53,14 +54,8 @@ struct TraceView: View {
     // MARK: Header and controls
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("What did the kernel do?")
-                .font(.title2.weight(.semibold))
-            Text("QNX can log every scheduling decision of its microkernel: which thread ran on each CPU, why the others waited, every message and interrupt. Record a few seconds on a target and look at them on a timeline.")
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: 900, alignment: .leading)
+        PageHeader(title: "What did the kernel do?", symbol: Page.trace.symbol, tint: Page.trace.tint,
+                   subtitle: "QNX can log every scheduling decision of its microkernel: which thread ran on each CPU, why the others waited, every message and interrupt. Record a few seconds on a target and look at them on a timeline.", help: Page.trace.help)
     }
 
     private var controls: some View {
@@ -143,7 +138,7 @@ struct TraceView: View {
         }
         .padding(16)
         .frame(maxWidth: 900, alignment: .leading)
-        .background(.background.secondary, in: .rect(cornerRadius: 12))
+        .surface(12)
     }
 
     // MARK: Summary
@@ -172,7 +167,7 @@ struct TraceView: View {
             }
             .frame(width: 210)
             .padding(12)
-            .background(.background.secondary, in: .rect(cornerRadius: 10))
+            .surface(10)
             .help("CPU time per process over the whole trace")
         return ViewThatFits(in: .horizontal) {
             HStack(alignment: .top, spacing: 12) { stats; load }
@@ -187,7 +182,7 @@ struct TraceView: View {
         }
         .padding(12)
         .frame(minWidth: 110, alignment: .leading)
-        .background(.background.secondary, in: .rect(cornerRadius: 10))
+        .surface(10)
     }
 
     // MARK: Timeline
@@ -314,7 +309,7 @@ struct TraceView: View {
             }
         }
         .padding(16)
-        .background(.background.secondary, in: .rect(cornerRadius: 12))
+        .surface(12)
     }
 
     /// `--args -qmoraArea trace -qmoraOpenTrace /path/to/trace.txt` opens a saved trace;

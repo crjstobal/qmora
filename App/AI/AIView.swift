@@ -3,6 +3,7 @@ import SwiftUI
 /// Connect AI assistants to QNX: qmora-mcp (tools), the docs index (knowledge) and the skill (guidance).
 struct AIView: View {
     @Environment(AIModel.self) private var model
+    @Environment(Navigation.self) private var nav
 
     var body: some View {
         ScrollView {
@@ -20,6 +21,7 @@ struct AIView: View {
         }
         .scrollIndicators(.never)
         .edgeFade()
+        .backdrop(Page.ai.tint)
         .sectionTitle("AI Assistants", help: .aiAssistants)
         .onAppear { model.refresh() }
         .alert("qMora", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
@@ -30,12 +32,8 @@ struct AIView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HomeSectionHeader(symbol: "sparkles", title: "Let your AI assistant work on QNX", help: .aiAssistants)
-            Text("Claude Code, Codex, Cursor, Copilot and others can drive qMora: build and run on your QNX targets, read threads and priorities, measure real-time behaviour and look things up in QNX's own documentation.")
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
+        PageHeader(title: "Let your AI assistant work on QNX", symbol: Page.ai.symbol, tint: Page.ai.tint,
+                   subtitle: "Claude Code, Codex, Cursor, Copilot and others can drive qMora: build and run on your QNX targets, read threads and priorities, measure real-time behaviour and look things up in QNX's own documentation.", help: Page.ai.help)
     }
 
     private var pieces: some View {
@@ -102,21 +100,13 @@ struct AIView: View {
                 HStack {
                     TextField("Try it: MsgSend, or \"how do I restart a crashed driver\"", text: $model.query)
                         .textFieldStyle(.roundedBorder)
-                        .onSubmit { model.search() }
-                    Button("Search") { model.search() }
+                        .onSubmit { nav.searchDocs(model.query) }
+                    Button("Search") { nav.searchDocs(model.query) }
+                        .disabled(model.query.trimmingCharacters(in: .whitespaces).isEmpty)
                     Button("Rebuild") { model.buildDocs() }
                 }
-                if model.isSearching { ProgressView().controlSize(.small) }
-                ForEach(Array(model.results.enumerated()), id: \.offset) { _, hit in
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(hit.section.isEmpty ? hit.title : "\(hit.title) › \(hit.section)").font(.callout.weight(.semibold))
-                        Text(hit.excerpt).font(.caption).foregroundStyle(.secondary).lineLimit(3)
-                        Text(hit.path).font(.caption2.monospaced()).foregroundStyle(.tertiary)
-                    }
-                    .padding(8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.background, in: .rect(cornerRadius: 8))
-                }
+                Button("Open QNX Docs", systemImage: "book") { nav.go(.docs) }
+                    .buttonStyle(.link)
             }
         }
     }
@@ -196,7 +186,7 @@ private struct Piece: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, minHeight: 150, alignment: .topLeading)
-        .background(.background.secondary, in: .rect(cornerRadius: 12))
+        .surface(12)
     }
 }
 
@@ -268,6 +258,6 @@ private struct AICard<Content: View>: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: .rect(cornerRadius: 12))
+        .surface(12)
     }
 }

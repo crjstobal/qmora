@@ -8,7 +8,7 @@ struct Sidebar: View {
     @Environment(TargetsModel.self) private var targets
 
     var body: some View {
-        @Bindable var nav = nav
+        VStack(spacing: 0) {
         List(selection: selection) {
             row(.overview)
 
@@ -63,7 +63,8 @@ struct Sidebar: View {
             }
         }
         .listStyle(.sidebar)
-        .safeAreaInset(edge: .bottom, spacing: 0) { footer }
+        footer
+        }
     }
 
     /// The List only reports changes; pages, projects, files and targets all live in one value.
@@ -104,6 +105,7 @@ struct Sidebar: View {
             .help("Theme, editor font size and iPhone sharing (⌘,)")
         }
         .padding(.horizontal, 10)
+        .padding(.top, 6)
         .padding(.bottom, 10)
     }
 

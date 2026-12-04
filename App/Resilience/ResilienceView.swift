@@ -40,6 +40,7 @@ struct ResilienceView: View {
                 .edgeFade()
             }
         }
+        .backdrop(Page.resilience.tint)
         .sectionTitle("Resilience", help: .resilience)
         .onAppear {
             if model.targetID == nil || !targets.targets.contains(where: { $0.id == model.targetID }) {
@@ -53,13 +54,8 @@ struct ResilienceView: View {
     private var target: TargetConfig? { targets.targets.first { $0.id == model.targetID } }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Crash a driver. Watch QNX carry on.")
-                .font(.title2.weight(.semibold))
-            Text("A sensor driver serves /dev/qmora-sensor and an application reads it 50 times a second. Crash the driver and see what breaks, what doesn't, and how fast it comes back.")
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
+        PageHeader(title: "Crash a driver. Watch QNX carry on.", symbol: Page.resilience.symbol, tint: Page.resilience.tint,
+                   subtitle: "A sensor driver serves /dev/qmora-sensor and an application reads it 50 times a second. Crash the driver and see what breaks, what doesn't, and how fast it comes back.", help: Page.resilience.help)
     }
 
     private var comparison: some View {
@@ -274,7 +270,7 @@ private struct Explainer: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(.background.secondary, in: .rect(cornerRadius: 12))
+        .surface(12)
     }
 }
 
@@ -294,7 +290,7 @@ private struct Tile: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, minHeight: 92, alignment: .topLeading)
-        .background(.background.secondary, in: .rect(cornerRadius: 10))
+        .surface(10)
         .animation(.smooth, value: value)
     }
 }
@@ -314,6 +310,6 @@ private struct ResilienceCard<Content: View>: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: .rect(cornerRadius: 12))
+        .surface(12)
     }
 }

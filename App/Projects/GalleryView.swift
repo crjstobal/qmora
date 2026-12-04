@@ -176,7 +176,7 @@ private struct SampleCard: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, minHeight: 200, alignment: .topLeading)
-        .background(.background.secondary, in: .rect(cornerRadius: 12))
+        .surface(12)
     }
 
     @ViewBuilder private var needs: some View {

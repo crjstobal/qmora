@@ -34,6 +34,7 @@ struct SetupView: View {
             }
         }
         .animation(.smooth, value: model.log.isEmpty)
+        .backdrop(Page.setup.tint)
         .sectionTitle("Mac and iPhone Setup", help: .setup)
         .toolbar { toolbar }
         .task {
@@ -117,7 +118,7 @@ struct SetupView: View {
                     if index < model.requirements.count - 1 { Divider().padding(.leading, 56) }
                 }
             }
-            .background(.background.secondary, in: .rect(cornerRadius: 12))
+            .surface(12)
         }
     }
 }
