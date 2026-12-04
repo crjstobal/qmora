@@ -11,6 +11,7 @@ struct QMoraApp: App {
     @State private var trace = TraceModel()
     @State private var debug = DebugModel()
     @State private var nav = Navigation()
+    @State private var setup = SetupModel()
 
     var body: some Scene {
         // One window: qmora:// links (from qmora-mcp) go to it instead of opening new ones.
@@ -24,6 +25,7 @@ struct QMoraApp: App {
                 .environment(trace)
                 .environment(debug)
                 .environment(nav)
+                .environment(setup)
                 .qmoraThemed()
                 .frame(minWidth: 1000, minHeight: 640)
                 // No blue focus ring on whichever control happens to get keyboard focus first.

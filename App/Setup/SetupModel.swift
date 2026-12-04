@@ -18,6 +18,8 @@ final class SetupModel {
 
     private(set) var requirements: [Requirement] = Requirement.Kind.allCases.map { Requirement(kind: $0) }
     private(set) var isChecking = false
+    /// At least one full check has finished: the counts mean something.
+    private(set) var hasChecked = false
     private(set) var installing: Requirement.Kind?
     private(set) var log: [LogLine] = []
     private(set) var downloadProgress: Double?
@@ -54,7 +56,11 @@ final class SetupModel {
         for index in requirements.indices {
             requirements[index].status = await Requirement.check(requirements[index].kind)
         }
+        hasChecked = true
     }
+
+    /// Required steps done, 0 to 100.
+    var percent: Int { Int((Double(readyCount) / Double(max(requiredCount, 1)) * 100).rounded()) }
 
     private func recheck(_ kind: Requirement.Kind) async {
         guard let index = requirements.firstIndex(where: { $0.kind == kind }) else { return }

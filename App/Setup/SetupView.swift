@@ -3,11 +3,12 @@ import SwiftUI
 struct SetupView: View {
     /// Set by the Lab's iPhone button: scroll down to the iPhone section, then reset.
     @Binding var focusPhone: Bool
-    @State private var model = SetupModel()
+    @Environment(SetupModel.self) private var model
     @State private var confirmReset: SetupModel.ResetScope?
 
     var body: some View {
-        VStack(spacing: 0) {
+        @Bindable var model = model
+        return VStack(spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 44) {
@@ -98,7 +99,7 @@ struct SetupView: View {
     private var macSection: some View {
         VStack(alignment: .leading, spacing: 20) {
             HomeSectionHeader(symbol: "laptopcomputer", title: "This Mac", help: .setup) {
-                let percent = Int((Double(model.readyCount) / Double(max(model.requiredCount, 1)) * 100).rounded())
+                let percent = model.percent
                 HStack(spacing: 8) {
                     Text("\(percent)% complete")
                         .font(.title3.weight(.semibold).monospacedDigit())

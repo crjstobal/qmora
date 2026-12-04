@@ -7,13 +7,15 @@ struct Sidebar: View {
     @Environment(ProjectsModel.self) private var projects
     @Environment(TargetsModel.self) private var targets
     @Environment(\.qmoraTheme) private var qmora
+    @Environment(SetupModel.self) private var setup
 
     var body: some View {
         VStack(spacing: 0) {
         List(selection: selection) {
             row(.overview)
 
-            Section(isExpanded: open("projects")) {
+            Section {
+                if isOpen("projects") {
                 ForEach(projects.projects) { project in
                     ProjectSidebarRow(project: project)
                 }
@@ -24,8 +26,9 @@ struct Sidebar: View {
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
                 }
+                }
             } header: {
-                header("Projects") {
+                header("Projects", section: "projects") {
                     Menu {
                         Button("New Project…") { nav.sheet = .newProject }
                         Button("Import a QNX Sample…") { nav.sheet = .samples }
@@ -39,12 +42,14 @@ struct Sidebar: View {
                 }
             }
 
-            Section(isExpanded: open("targets")) {
-                ForEach(targets.targets) { target in
-                    TargetSidebarRow(target: target, runtime: targets.runtime(target))
+            Section {
+                if isOpen("targets") {
+                    ForEach(targets.targets) { target in
+                        TargetSidebarRow(target: target, runtime: targets.runtime(target))
+                    }
                 }
             } header: {
-                header("Targets") {
+                header("Targets", section: "targets") {
                     Button { nav.sheet = .newTarget } label: { Image(systemName: "plus") }
                         .buttonStyle(.plain)
                         .disabled(!targets.sdkInstalled)
@@ -52,19 +57,23 @@ struct Sidebar: View {
                 }
             }
 
-            Section(isExpanded: open("lab")) {
-                row(.realtime)
-                row(.resilience)
-                row(.trace)
+            Section {
+                if isOpen("lab") {
+                    row(.realtime)
+                    row(.resilience)
+                    row(.trace)
+                }
             } header: {
-                header("Lab") { EmptyView() }
+                header("Lab", section: "lab") { EmptyView() }
             }
 
-            Section(isExpanded: open("learn")) {
-                row(.docs)
-                row(.ai)
+            Section {
+                if isOpen("learn") {
+                    row(.docs)
+                    row(.ai)
+                }
             } header: {
-                header("Learn") { EmptyView() }
+                header("Learn", section: "learn") { EmptyView() }
             }
         }
         .listStyle(.sidebar)
@@ -72,6 +81,7 @@ struct Sidebar: View {
         footer
         }
         .background(qmora ? Color.qmoraSidebar.opacity(0.75) : .clear)
+        .task { if !setup.hasChecked { await setup.refresh() } }
     }
 
     /// The List only reports changes; pages, projects, files and targets all live in one value.
@@ -94,22 +104,31 @@ struct Sidebar: View {
     }
 
     /// Whether a section is unfolded; folded ones are remembered between launches.
-    private func open(_ section: String) -> Binding<Bool> {
-        Binding {
-            !nav.foldedSections.contains(section)
-        } set: { isOpen in
-            withAnimation(.snappy(duration: 0.2)) {
-                if isOpen { nav.foldedSections.remove(section) } else { nav.foldedSections.insert(section) }
-            }
+    private func isOpen(_ section: String) -> Bool { !nav.foldedSections.contains(section) }
+
+    private func toggle(_ section: String) {
+        withAnimation(.snappy(duration: 0.2)) {
+            if isOpen(section) { nav.foldedSections.insert(section) } else { nav.foldedSections.remove(section) }
         }
     }
 
-    private func header<Actions: View>(_ title: String, @ViewBuilder actions: () -> Actions) -> some View {
-        HStack {
-            Text(title)
+    /// A section's header: the fold arrow on the left, as on the rows inside, then the name;
+    /// the whole title folds and unfolds the section.
+    private func header<Actions: View>(_ title: String, section: String, @ViewBuilder actions: () -> Actions) -> some View {
+        HStack(spacing: 4) {
+            HStack(spacing: 5) {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .bold))
+                    .rotationEffect(.degrees(isOpen(section) ? 90 : 0))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 12)
+                Text(title)
                 .font(.system(size: 13.5, weight: .bold))
                 .foregroundStyle(qmora ? AnyShapeStyle(Palette.brand.color.opacity(0.85)) : AnyShapeStyle(.primary.opacity(0.62)))
                 .textCase(nil)
+            }
+            .contentShape(.rect)
+            .onTapGesture { toggle(section) }
             Spacer()
             actions()
                 .font(.system(size: 12, weight: .semibold))
@@ -119,7 +138,9 @@ struct Sidebar: View {
 
     private var footer: some View {
         VStack(spacing: 2) {
-            footerButton(.setup)
+            if !(setup.hasChecked && setup.allReady) || nav.page == .setup {
+                footerButton(.setup)
+            }
             SettingsLink {
                 Label("Settings", systemImage: "gearshape")
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -143,8 +164,12 @@ struct Sidebar: View {
             HStack {
                 Label("Setup", systemImage: page.sidebarSymbol)
                 Spacer()
-                if !targets.sdkInstalled {
-                    Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
+                if setup.hasChecked && !setup.allReady {
+                    Text("\(setup.percent)%")
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .background(.orange.opacity(0.18), in: .capsule)
+                        .foregroundStyle(.orange)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -155,7 +180,8 @@ struct Sidebar: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .foregroundStyle(selected ? .primary : .secondary)
+        .foregroundStyle(setup.hasChecked && !setup.allReady ? AnyShapeStyle(.orange)
+                         : selected ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
         .help("Install and check QEMU, the QNX SDK and your targets; connect your iPhone")
     }
 }
@@ -317,6 +343,8 @@ private struct SidebarRowLook: ViewModifier {
     func body(content: Content) -> some View {
         let selected = item != nil && nav.selection == item
         content
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(.rect)
             .onHover { hovering = $0 }
             .listRowBackground(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
