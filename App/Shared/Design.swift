@@ -46,6 +46,12 @@ extension EnvironmentValues {
 }
 
 extension Color {
+    /// The accent: the logo's purple in the qMora theme, the system accent otherwise.
+    static var qAccent: Color {
+        UserDefaults.standard.string(forKey: Preferences.appearanceKey) == Preferences.Appearance.qmora.rawValue
+            ? Palette.brand.color : .accentColor
+    }
+
     /// The qMora theme's page background: white with a breath of lavender.
     static let qmoraPage = Color(.sRGB, red: 0.985, green: 0.978, blue: 0.995)
     /// The qMora theme's sidebar: a deeper lavender.
@@ -261,4 +267,31 @@ struct ThemeModifier: ViewModifier {
 
 extension View {
     func qmoraThemed() -> some View { modifier(ThemeModifier()) }
+}
+
+/// A very light response under the pointer, for cards that open something.
+private struct HoverHighlight: ViewModifier {
+    let radius: CGFloat
+    @State private var hovering = false
+    @Environment(\.qmoraTheme) private var qmora
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                RoundedRectangle(cornerRadius: radius)
+                    .fill(Color.primary.opacity(hovering ? 0.025 : 0))
+                    .allowsHitTesting(false)
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: radius)
+                    .strokeBorder((qmora ? Palette.brand.color : Color.primary).opacity(hovering ? 0.22 : 0), lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+            .animation(.easeOut(duration: 0.12), value: hovering)
+            .onHover { hovering = $0 }
+    }
+}
+
+extension View {
+    func hoverHighlight(radius: CGFloat = 14) -> some View { modifier(HoverHighlight(radius: radius)) }
 }

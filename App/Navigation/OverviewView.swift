@@ -7,6 +7,8 @@ struct OverviewView: View {
     @Environment(ProjectsModel.self) private var projects
     @Environment(AIModel.self) private var ai
     @State private var question = ""
+    @FocusState private var asking: Bool
+    @Environment(\.qmoraTheme) private var qmora
 
     private let tint = Page.overview.tint
 
@@ -122,20 +124,51 @@ struct OverviewView: View {
     // MARK: Docs
 
     private var docsSection: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        let accent = qmora ? Palette.brand.color : Color.qAccent
+        return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                Image(systemName: "sparkle.magnifyingglass").foregroundStyle(accent)
                 TextField("Ask the QNX docs: how do I restart a crashed driver? MsgSend? pidin?", text: $question)
                     .textFieldStyle(.plain)
+                    .focused($asking)
                     .onSubmit { if !question.isEmpty { nav.searchDocs(question) } }
                 Button("Ask") { nav.searchDocs(question) }
                     .buttonStyle(.borderedProminent)
                     .disabled(question.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             .font(.title3)
-            .card(padding: 14)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .background(qmora ? Color.white : Color.cardSurface, in: .rect(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(accent.opacity(asking ? 0.7 : 0.35), lineWidth: asking ? 1.5 : 1))
+            .shadow(color: accent.opacity(asking ? 0.28 : 0.16), radius: asking ? 14 : 10)
+            .animation(.easeOut(duration: 0.15), value: asking)
+            // Anywhere on the box: the text cursor, and a click puts it in the field.
+            .contentShape(.rect)
+            .pointerStyle(.horizontalText)
+            .onTapGesture { asking = true }
+            aiHint
             stats
         }
+    }
+
+    /// For those who would rather ask their own AI assistant.
+    @ViewBuilder private var aiHint: some View {
+        let connected = AIClient.all.filter { ai.clients[$0.id]?.connected == true }
+        HStack(spacing: 8) {
+            Image(systemName: "sparkles").foregroundStyle(.secondary)
+            if let first = connected.first {
+                Text("\(first.name) is connected to qMora: ask it about QNX, and it can also build, run and measure on your targets.")
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("Prefer your AI assistant? Connect Claude Code, Codex or Cursor to qMora and ask it directly; it can also build and run on your targets.")
+                    .foregroundStyle(.secondary)
+                Button("Connect an Assistant") { nav.go(.ai) }
+                    .buttonStyle(.link)
+            }
+        }
+        .font(.callout)
+        .padding(.leading, 4)
     }
 }
 
@@ -172,6 +205,7 @@ private struct TargetCard: View {
                 .controlSize(.small)
             }
             .card(padding: 14)
+            .hoverHighlight()
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -204,6 +238,7 @@ private struct ProjectCard: View {
                 }
             }
             .card(padding: 12)
+            .hoverHighlight()
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -241,6 +276,7 @@ private struct LabCard: View {
                 .clipShape(.rect(cornerRadius: 14))
             }
             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.primary.opacity(0.07)))
+            .hoverHighlight()
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

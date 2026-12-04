@@ -53,7 +53,7 @@ struct PhoneSetupSection: View {
                     let visible = link.isPublished(target)
                     HStack(spacing: 12) {
                         Image(systemName: visible ? "iphone.radiowaves.left.and.right" : "iphone.slash")
-                            .foregroundStyle(visible ? Color.accentColor : .secondary)
+                            .foregroundStyle(visible ? Color.qAccent : .secondary)
                             .frame(width: 28)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(target.name).fontWeight(.semibold)
@@ -109,8 +109,8 @@ struct ComingSoonBadge: View {
         Label("Coming soon to the App Store", systemImage: "clock")
             .font(.callout.weight(.medium))
             .padding(.horizontal, 12).padding(.vertical, 5)
-            .background(Color.accentColor.opacity(0.12), in: .capsule)
-            .foregroundStyle(Color.accentColor)
+            .background(Color.qAccent.opacity(0.12), in: .capsule)
+            .foregroundStyle(Color.qAccent)
             .help("qMora for iPhone isn't published yet. The Mac side (status server and Bonjour) already works.")
     }
 }
@@ -126,7 +126,7 @@ struct HomeSectionHeader<Accessory: View>: View {
         HStack(spacing: 10) {
             Image(systemName: symbol)
                 .font(.title2)
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(Color.qAccent)
                 .frame(width: 30)
             Text(title).font(.title2.bold())
             HelpButton(help)

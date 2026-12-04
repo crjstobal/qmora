@@ -21,7 +21,7 @@ struct RealtimeView: View {
                                 .font(.callout.weight(.medium))
                                 .padding(10)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(Color.accentColor.opacity(0.12), in: .rect(cornerRadius: 8))
+                                .background(Color.qAccent.opacity(0.12), in: .rect(cornerRadius: 8))
                         }
                         content
                     }
@@ -226,7 +226,7 @@ struct RealtimeView: View {
                         .interpolationMethod(.monotone)
                 }
             }
-            .chartForegroundStyleScale(["Worst": Color.red, "Average": Color.accentColor])
+            .chartForegroundStyleScale(["Worst": Color.red, "Average": Color.qAccent])
             .chartXScale(domain: start...max(now, start + 10))
             .chartYScale(domain: 1...100_000, type: .log)
             .chartYAxis {
@@ -317,7 +317,7 @@ struct RealtimeView: View {
                 TableColumn("Thread") { row in
                     Text(row.thread)
                         .fontWeight(row.thread == "control-loop" ? .semibold : .regular)
-                        .foregroundStyle(row.thread == "control-loop" ? Color.accentColor : .primary)
+                        .foregroundStyle(row.thread == "control-loop" ? Color.qAccent : .primary)
                 }
                 TableColumn("PID") { Text($0.pid).monospacedDigit() }.width(70)
                 TableColumn("TID") { Text($0.tid).monospacedDigit() }.width(40)

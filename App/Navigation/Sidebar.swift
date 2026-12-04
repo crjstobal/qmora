@@ -87,8 +87,9 @@ struct Sidebar: View {
             Text(page.title)
         } icon: {
             Image(systemName: page.sidebarSymbol)
-                .foregroundStyle(qmora ? Palette.brand.color : Color.accentColor)
+                .foregroundStyle(qmora ? Palette.brand.color : Color.qAccent)
         }
+        .sidebarRow(.page(page))
         .tag(SidebarItem.page(page))
     }
 
@@ -149,7 +150,8 @@ struct Sidebar: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
-            .background(selected ? Color.primary.opacity(0.1) : .clear, in: .rect(cornerRadius: 8))
+            .background(selected ? (qmora ? Palette.brand.color.opacity(0.16) : Color.primary.opacity(0.1)) : .clear,
+                        in: .rect(cornerRadius: 8))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -192,6 +194,7 @@ private struct ProjectSidebarRow: View {
                 Divider()
                 Button("Move to Trash…", role: .destructive) { nav.confirmTrashProject = project }
             }
+            .sidebarRow(.project(project.id))
             .tag(SidebarItem.project(project.id))
         }
     }
@@ -214,20 +217,28 @@ private struct FileSidebarRows: View {
     var body: some View {
         ForEach(nodes) { node in
             if let children = node.children {
-                DisclosureGroup(isExpanded: expanded(projectID + "/" + node.id)) {
+                let isOpen = expanded(projectID + "/" + node.id)
+                DisclosureGroup(isExpanded: isOpen) {
                     FileSidebarRows(nodes: children, projectID: projectID)
                 } label: {
+                    // The whole row opens and closes the folder, not only the arrow.
                     Label { Text(node.name) } icon: {
-                        Image(systemName: "folder").foregroundStyle(qmora ? Palette.brand.color : Color.accentColor)
+                        Image(systemName: isOpen.wrappedValue ? "folder.fill" : "folder")
+                            .foregroundStyle(qmora ? Palette.brand.color : Color.qAccent)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(.rect)
+                    .onTapGesture { withAnimation(.snappy(duration: 0.2)) { isOpen.wrappedValue.toggle() } }
+                    .sidebarRow(nil)
                 }
             } else if let url = node.url {
                 Label { Text(node.name) } icon: {
-                    Image(systemName: FileNode.symbol(for: url)).foregroundStyle(qmora ? Palette.brand.color : Color.accentColor)
+                    Image(systemName: FileNode.symbol(for: url)).foregroundStyle(qmora ? Palette.brand.color : Color.qAccent)
                 }
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .help(node.id)
+                    .sidebarRow(.file(url))
                     .tag(SidebarItem.file(url))
             }
         }
@@ -285,6 +296,33 @@ private struct TargetSidebarRow: View {
             Button("Delete…", role: .destructive) { nav.confirmDeleteTarget = target }
                 .disabled(runtime.state.isBusy)
         }
+        .sidebarRow(.target(target.id))
         .tag(SidebarItem.target(target.id))
+    }
+}
+
+// MARK: - Row look
+
+extension View {
+    /// A faint highlight under the pointer, and in the qMora theme a purple selection.
+    func sidebarRow(_ item: SidebarItem?) -> some View { modifier(SidebarRowLook(item: item)) }
+}
+
+private struct SidebarRowLook: ViewModifier {
+    let item: SidebarItem?
+    @Environment(Navigation.self) private var nav
+    @Environment(\.qmoraTheme) private var qmora
+    @State private var hovering = false
+
+    func body(content: Content) -> some View {
+        let selected = item != nil && nav.selection == item
+        content
+            .onHover { hovering = $0 }
+            .listRowBackground(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(selected && qmora ? Palette.brand.color.opacity(0.16)
+                          : hovering && !selected ? Color.primary.opacity(0.045) : .clear)
+                    .padding(.horizontal, 10)
+            )
     }
 }

@@ -77,7 +77,7 @@ struct DebugPanel: View {
                         .opacity(frame.file.map { FileManager.default.fileExists(atPath: $0.path) } ?? false ? 1 : 0.55)
                     }
                     .buttonStyle(.plain)
-                    .listRowBackground(frame.id == model.selectedFrame ? Color.accentColor.opacity(0.15) : Color.clear)
+                    .listRowBackground(frame.id == model.selectedFrame ? Color.qAccent.opacity(0.15) : Color.clear)
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)

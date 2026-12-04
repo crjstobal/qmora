@@ -12,6 +12,7 @@ struct SetupView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 44) {
                         macSection
+                        AIExtrasSection()
                         Divider()
                         PhoneSetupSection().id("iphone")
                     }
@@ -97,10 +98,16 @@ struct SetupView: View {
     private var macSection: some View {
         VStack(alignment: .leading, spacing: 20) {
             HomeSectionHeader(symbol: "laptopcomputer", title: "This Mac", help: .setup) {
-                Text(model.allReady ? "Everything is ready" : "\(model.readyCount) of \(model.requiredCount) ready")
-                    .font(.callout.weight(.medium))
-                    .foregroundStyle(model.allReady ? .green : .secondary)
-                    .contentTransition(.numericText())
+                let percent = Int((Double(model.readyCount) / Double(max(model.requiredCount, 1)) * 100).rounded())
+                HStack(spacing: 8) {
+                    Text("\(percent)% complete")
+                        .font(.title3.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(model.allReady ? .green : .primary)
+                        .contentTransition(.numericText())
+                    Text(model.allReady ? "Everything is ready" : "\(model.readyCount) of \(model.requiredCount) steps")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
             }
             Text("From a clean Mac to QNX 8.0 running in an emulator: the tools, the QNX SDK and your first target, installed in order. Each step says what it is for.")
                 .foregroundStyle(.secondary)
@@ -272,5 +279,78 @@ private struct CredentialsSheet: View {
             }
         }
         .padding(24)
+    }
+}
+
+/// Optional extras after the required steps: an AI assistant connected to qMora's MCP server,
+/// and the QNX skill. Setup reaches 100% without them.
+private struct AIExtrasSection: View {
+    @Environment(AIModel.self) private var ai
+    @Environment(Navigation.self) private var nav
+
+    private var connected: [AIClient] { AIClient.all.filter { ai.clients[$0.id]?.connected == true } }
+    /// Skill folders for the agents found on this Mac (all of them if none is).
+    private var skillTargets: [SkillDestination] {
+        let present = SkillDestination.all.filter { destination in
+            let base = AIClient.expand(destination.folder).deletingLastPathComponent()
+            return FileManager.default.fileExists(atPath: base.path)
+        }
+        return present.isEmpty ? SkillDestination.all : present
+    }
+    private var skillMissing: [SkillDestination] { skillTargets.filter { ai.skills[$0.id] != true } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HomeSectionHeader(symbol: "sparkles", title: "AI Assistants", help: .aiAssistants) {
+                Text("Optional").font(.callout).foregroundStyle(.secondary)
+            }
+            Text("Let Claude Code, Codex, Cursor and others build, run and measure on your QNX targets, and answer from QNX's own documentation.")
+                .foregroundStyle(.secondary)
+            VStack(spacing: 0) {
+                row(done: !connected.isEmpty,
+                    title: "Connect an AI assistant",
+                    purpose: "Adds qMora's MCP server to your assistant's settings.",
+                    detail: connected.isEmpty ? "No assistant connected" : "Connected: " + connected.map(\.name).joined(separator: ", ")) {
+                    Button(connected.isEmpty ? "Choose…" : "Manage…") { nav.go(.ai) }
+                }
+                Divider().padding(.leading, 56)
+                row(done: skillMissing.isEmpty,
+                    title: "Install the QNX skill",
+                    purpose: "A short guide that tells the assistant how QNX differs from Linux and when to use each tool.",
+                    detail: skillMissing.isEmpty ? "Installed for " + skillTargets.map(\.name).joined(separator: ", ")
+                                                 : "Not installed for " + skillMissing.map(\.name).joined(separator: ", ")) {
+                    if !skillMissing.isEmpty {
+                        Button("Install") { for destination in skillMissing { ai.toggleSkill(destination) } }
+                    }
+                }
+            }
+            .surface(12)
+        }
+        .task { ai.refresh() }
+    }
+
+    private func row<Action: View>(done: Bool, title: String, purpose: String, detail: String,
+                                   @ViewBuilder action: () -> Action) -> some View {
+        HStack(alignment: .top, spacing: 16) {
+            Image(systemName: done ? "checkmark.circle.fill" : "circle.dashed")
+                .font(.title3)
+                .foregroundStyle(done ? Color.green : Color.secondary)
+                .frame(width: 24)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Text(title).font(.headline)
+                    Text("Optional")
+                        .font(.caption.weight(.medium))
+                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .background(.quaternary, in: .capsule)
+                        .foregroundStyle(.secondary)
+                }
+                Text(purpose).font(.callout).foregroundStyle(.secondary)
+                Text(verbatim: detail).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 12)
+            action()
+        }
+        .padding(16)
     }
 }

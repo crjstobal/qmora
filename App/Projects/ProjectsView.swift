@@ -710,8 +710,8 @@ private struct ProjectOverview: View {
                     Label(template.concept, systemImage: template.symbol)
                         .font(.callout.weight(.medium))
                         .padding(.horizontal, 10).padding(.vertical, 3)
-                        .background(Color.accentColor.opacity(0.12), in: .capsule)
-                        .foregroundStyle(Color.accentColor)
+                        .background(Color.qAccent.opacity(0.12), in: .capsule)
+                        .foregroundStyle(Color.qAccent)
                 }
                 Spacer()
                 Menu {
@@ -884,7 +884,7 @@ private struct TemplateCard: View {
         VStack(alignment: .leading, spacing: 8) {
             Image(systemName: template.symbol)
                 .font(.title2)
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(Color.qAccent)
             Text(template.title).font(.headline)
             Text(template.summary)
                 .font(.callout)
@@ -893,14 +893,14 @@ private struct TemplateCard: View {
             Spacer(minLength: 0)
             Text(template.concept)
                 .font(.caption.weight(.medium))
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(Color.qAccent)
         }
         .padding(14)
         .frame(maxWidth: .infinity, minHeight: 190, alignment: .topLeading)
         .contentShape(.rect)
-        .background(isSelected ? Color.accentColor.opacity(0.1) : Color.clear, in: .rect(cornerRadius: 12))
+        .background(isSelected ? Color.qAccent.opacity(0.1) : Color.clear, in: .rect(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12)
-            .strokeBorder(isSelected ? Color.accentColor : Color.secondary.opacity(0.3), lineWidth: isSelected ? 2 : 1))
+            .strokeBorder(isSelected ? Color.qAccent : Color.secondary.opacity(0.3), lineWidth: isSelected ? 2 : 1))
     }
 }
 

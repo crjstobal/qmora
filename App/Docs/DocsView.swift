@@ -167,6 +167,7 @@ struct DocsView: View {
                                 }
                                 .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
                                 .card(padding: 12)
+                                .hoverHighlight()
                                 .contentShape(.rect)
                             }
                             .buttonStyle(.plain)

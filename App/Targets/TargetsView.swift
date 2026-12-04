@@ -431,9 +431,9 @@ private struct PresetCard: View {
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(.rect)
-        .background(isSelected ? Color.accentColor.opacity(0.12) : Color.clear, in: .rect(cornerRadius: 10))
+        .background(isSelected ? Color.qAccent.opacity(0.12) : Color.clear, in: .rect(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10)
-            .strokeBorder(isSelected ? Color.accentColor : Color.secondary.opacity(0.3)))
+            .strokeBorder(isSelected ? Color.qAccent : Color.secondary.opacity(0.3)))
     }
 }
 

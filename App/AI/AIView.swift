@@ -176,12 +176,12 @@ private struct Piece: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Image(systemName: symbol).font(.title2).foregroundStyle(Color.accentColor)
+                Image(systemName: symbol).font(.title2).foregroundStyle(Color.qAccent)
                 Spacer()
                 HelpButton(help)
             }
             Text(title).font(.headline)
-            Text(subtitle).font(.caption.weight(.medium)).foregroundStyle(Color.accentColor)
+            Text(subtitle).font(.caption.weight(.medium)).foregroundStyle(Color.qAccent)
             Text(text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .padding(14)
@@ -218,10 +218,15 @@ private struct ClientRow: View {
                 if case .manual = client.format {
                     EmptyView()
                 } else {
-                    Button(state.connected ? "Disconnect" : "Connect", action: onToggle)
-                        .controlSize(.small)
-                        .buttonStyle(.borderedProminent)
-                        .tint(state.connected ? .secondary : .accentColor)
+                    if state.connected {
+                        Button("Disconnect", action: onToggle)
+                            .controlSize(.small)
+                            .buttonStyle(.bordered)
+                    } else {
+                        Button("Connect", action: onToggle)
+                            .controlSize(.small)
+                            .buttonStyle(.borderedProminent)
+                    }
                 }
             }
             if showSnippet {
