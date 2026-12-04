@@ -77,10 +77,8 @@ struct Sidebar: View {
             }
         }
         .listStyle(.sidebar)
-        .scrollContentBackground(qmora ? .hidden : .automatic)
         footer
         }
-        .background(qmora ? Color.qmoraSidebar.opacity(0.75) : .clear)
         .task { if !setup.hasChecked { await setup.refresh() } }
     }
 
@@ -97,7 +95,7 @@ struct Sidebar: View {
             Text(page.title)
         } icon: {
             Image(systemName: page.sidebarSymbol)
-                .foregroundStyle(qmora ? Palette.brand.color : Color.qAccent)
+                .foregroundStyle(qmora ? Color.secondary : Color.qAccent)
         }
         .sidebarRow(.page(page))
         .tag(SidebarItem.page(page))
@@ -124,7 +122,7 @@ struct Sidebar: View {
                     .frame(width: 12)
                 Text(title)
                 .font(.system(size: 13.5, weight: .bold))
-                .foregroundStyle(qmora ? AnyShapeStyle(Palette.brand.color.opacity(0.85)) : AnyShapeStyle(.primary.opacity(0.62)))
+                .foregroundStyle(.primary.opacity(0.62))
                 .textCase(nil)
             }
             .contentShape(.rect)
@@ -138,9 +136,7 @@ struct Sidebar: View {
 
     private var footer: some View {
         VStack(spacing: 2) {
-            if !(setup.hasChecked && setup.allReady) || nav.page == .setup {
-                footerButton(.setup)
-            }
+            footerButton(.setup)
             SettingsLink {
                 Label("Settings", systemImage: "gearshape")
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -175,7 +171,7 @@ struct Sidebar: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
-            .background(selected ? (qmora ? Palette.brand.color.opacity(0.16) : Color.primary.opacity(0.1)) : .clear,
+            .background(selected ? (qmora ? Palette.brand.color.opacity(0.12) : Color.primary.opacity(0.1)) : .clear,
                         in: .rect(cornerRadius: 8))
             .contentShape(.rect)
         }
@@ -205,7 +201,7 @@ private struct ProjectSidebarRow: View {
                     Text(project.name).lineLimit(1)
                 } icon: {
                     Image(systemName: model.template(for: project)?.symbol ?? (project.isSample ? "shippingbox" : "doc.text"))
-                        .foregroundStyle(qmora ? Palette.brand.color : project.isSample ? Color.orange : Palette.projects.color)
+                        .foregroundStyle(qmora ? Color.secondary : project.isSample ? Color.orange : Palette.projects.color)
                 }
                 Spacer(minLength: 4)
                 if runtime.state != .idle {
@@ -250,7 +246,7 @@ private struct FileSidebarRows: View {
                     // The whole row opens and closes the folder, not only the arrow.
                     Label { Text(node.name) } icon: {
                         Image(systemName: isOpen.wrappedValue ? "folder.fill" : "folder")
-                            .foregroundStyle(qmora ? Palette.brand.color : Color.qAccent)
+                            .foregroundStyle(qmora ? Color.secondary : Color.qAccent)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(.rect)
@@ -259,7 +255,7 @@ private struct FileSidebarRows: View {
                 }
             } else if let url = node.url {
                 Label { Text(node.name) } icon: {
-                    Image(systemName: FileNode.symbol(for: url)).foregroundStyle(qmora ? Palette.brand.color : Color.qAccent)
+                    Image(systemName: FileNode.symbol(for: url)).foregroundStyle(qmora ? Color.secondary : Color.qAccent)
                 }
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -294,7 +290,7 @@ private struct TargetSidebarRow: View {
                 Text(target.name).lineLimit(1)
             } icon: {
                 Image(systemName: "cpu")
-                    .foregroundStyle(qmora ? Palette.brand.color : Palette.targets.color)
+                    .foregroundStyle(qmora ? Color.secondary : Palette.targets.color)
                     .overlay(alignment: .bottomTrailing) {
                         StatusDot(state: runtime.state, size: 7)
                             .offset(x: 3, y: 2)
@@ -348,7 +344,7 @@ private struct SidebarRowLook: ViewModifier {
             .onHover { hovering = $0 }
             .listRowBackground(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(selected && qmora ? Palette.brand.color.opacity(0.16)
+                    .fill(selected && qmora ? Palette.brand.color.opacity(0.12)
                           : hovering && !selected ? Color.primary.opacity(0.045) : .clear)
                     .padding(.horizontal, 10)
             )

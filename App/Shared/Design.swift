@@ -53,7 +53,7 @@ extension Color {
     }
 
     /// The qMora theme's page background: white with a breath of lavender.
-    static let qmoraPage = Color(.sRGB, red: 0.985, green: 0.978, blue: 0.995)
+    static let qmoraPage = Color(.sRGB, red: 0.975, green: 0.975, blue: 0.98)
     /// The qMora theme's sidebar: a deeper lavender.
     static let qmoraSidebar = Color(.sRGB, red: 0.945, green: 0.925, blue: 0.972)
 }
@@ -66,12 +66,7 @@ struct Backdrop: View {
 
     var body: some View {
         if qmora {
-            ZStack {
-                Color.qmoraPage
-                RadialGradient(colors: [Palette.brand.color.opacity(0.06), .clear],
-                               center: UnitPoint(x: 0.22, y: -0.18), startRadius: 0, endRadius: 700)
-            }
-            .ignoresSafeArea()
+            Color.qmoraPage.ignoresSafeArea()
         } else {
             plain
         }
@@ -112,8 +107,8 @@ private struct Surface: ViewModifier {
         content
             .background(qmora ? Color.white : Color.cardSurface, in: .rect(cornerRadius: radius))
             .overlay(RoundedRectangle(cornerRadius: radius)
-                .strokeBorder(qmora ? Palette.brand.color.opacity(0.14) : Color.primary.opacity(0.07)))
-            .shadow(color: qmora ? Palette.brand.color.opacity(0.06) : .clear, radius: 6, y: 2)
+                .strokeBorder(Color.primary.opacity(qmora ? 0.09 : 0.07)))
+            .shadow(color: qmora ? .black.opacity(0.04) : .clear, radius: 4, y: 1)
     }
 }
 
