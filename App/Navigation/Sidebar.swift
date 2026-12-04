@@ -77,6 +77,15 @@ struct Sidebar: View {
             }
         }
         .listStyle(.sidebar)
+        .contentMargins(.bottom, 20, for: .scrollContent)
+        // What scrolls past the bottom fades out, so a long list reads as scrollable.
+        .mask {
+            VStack(spacing: 0) {
+                Rectangle()
+                LinearGradient(colors: [.black, .black.opacity(0)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 36)
+            }
+        }
         footer
         }
         .task { if !setup.hasChecked { await setup.refresh() } }
@@ -95,7 +104,7 @@ struct Sidebar: View {
             Text(page.title)
         } icon: {
             Image(systemName: page.sidebarSymbol)
-                .foregroundStyle(qmora ? Color.secondary : Color.qAccent)
+                .sidebarIconTone(qmora)
         }
         .sidebarRow(.page(page))
         .tag(SidebarItem.page(page))
@@ -246,7 +255,7 @@ private struct FileSidebarRows: View {
                     // The whole row opens and closes the folder, not only the arrow.
                     Label { Text(node.name) } icon: {
                         Image(systemName: isOpen.wrappedValue ? "folder.fill" : "folder")
-                            .foregroundStyle(qmora ? Color.secondary : Color.qAccent)
+                            .sidebarIconTone(qmora)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(.rect)
@@ -255,7 +264,7 @@ private struct FileSidebarRows: View {
                 }
             } else if let url = node.url {
                 Label { Text(node.name) } icon: {
-                    Image(systemName: FileNode.symbol(for: url)).foregroundStyle(qmora ? Color.secondary : Color.qAccent)
+                    Image(systemName: FileNode.symbol(for: url)).sidebarIconTone(qmora)
                 }
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -348,5 +357,21 @@ private struct SidebarRowLook: ViewModifier {
                           : hovering && !selected ? Color.primary.opacity(0.045) : .clear)
                     .padding(.horizontal, 10)
             )
+    }
+}
+
+extension View {
+    /// Sidebar icon colour: grey in the qMora theme, the accent otherwise, and white on a
+    /// highlighted (blue) selection so the icon never disappears into it.
+    func sidebarIconTone(_ qmora: Bool) -> some View { modifier(SidebarIconTone(qmora: qmora)) }
+}
+
+private struct SidebarIconTone: ViewModifier {
+    let qmora: Bool
+    @Environment(\.backgroundProminence) private var prominence
+
+    func body(content: Content) -> some View {
+        content.foregroundStyle(prominence == .increased ? AnyShapeStyle(.white)
+                                : qmora ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.accentColor))
     }
 }

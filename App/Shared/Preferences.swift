@@ -53,37 +53,37 @@ private struct AppearancePane: View {
     @AppStorage(Preferences.appearanceKey) private var appearance = Preferences.Appearance.system
 
     var body: some View {
-        Form {
-            Section {
-                HStack(alignment: .top, spacing: 14) {
-                    ForEach(Preferences.Appearance.allCases) { option in
-                        Button { appearance = option } label: {
-                            VStack(spacing: 8) {
-                                ThemeThumbnail(theme: option)
-                                    .frame(width: 118, height: 78)
-                                    .overlay(RoundedRectangle(cornerRadius: 9)
-                                        .strokeBorder(appearance == option ? Color.qAccent : Color.primary.opacity(0.12),
-                                                      lineWidth: appearance == option ? 3 : 1))
-                                Text(option.title)
-                                    .font(.callout.weight(appearance == option ? .semibold : .regular))
-                                    .foregroundStyle(appearance == option ? .primary : .secondary)
-                            }
-                            .contentShape(.rect)
-                        }
-                        .buttonStyle(.plain)
+        // Not a Form: on macOS a click in a Form row can fire every button in that row.
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Theme").font(.headline)
+            HStack(alignment: .top, spacing: 14) {
+                ForEach(Preferences.Appearance.allCases) { option in
+                    let selected = appearance == option
+                    VStack(spacing: 8) {
+                        ThemeThumbnail(theme: option)
+                            .frame(width: 118, height: 78)
+                            .overlay(RoundedRectangle(cornerRadius: 9)
+                                .strokeBorder(selected ? Color.qAccent : Color.primary.opacity(0.12),
+                                              lineWidth: selected ? 3 : 1))
+                        Text(option.title)
+                            .font(.callout.weight(selected ? .semibold : .regular))
+                            .foregroundStyle(selected ? .primary : .secondary)
                     }
+                    .contentShape(.rect)
+                    .onTapGesture {
+                        appearance = option
+                        Preferences.applyAppearance()
+                    }
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityLabel(option.title)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
-            } header: {
-                Text("Theme")
-            } footer: {
-                Text(footer).foregroundStyle(.secondary)
             }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 16)
+            .background(.quinary.opacity(0.5), in: .rect(cornerRadius: 12))
+            Text(footer).font(.callout).foregroundStyle(.secondary)
         }
-        .formStyle(.grouped)
-        .fixedSize(horizontal: false, vertical: true)
-        .onChange(of: appearance) { Preferences.applyAppearance() }
+        .padding(24)
     }
 
     private var footer: String {
