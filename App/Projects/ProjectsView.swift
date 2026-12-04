@@ -22,6 +22,8 @@ struct ProjectsView: View {
     @State private var showInspector = true
     @State private var showOutput = true
     @State private var showIssues = true
+    /// Width of the area right of the sidebar; the QNX panel only shows when it fits.
+    @State private var workspaceWidth: CGFloat = 1200
     /// clangd for the selected project.
     @State private var clangd: ClangdSession?
     @AppStorage("projectsOutputHeight") private var outputHeight = 170.0
@@ -49,15 +51,26 @@ struct ProjectsView: View {
                 HStack(spacing: 0) {
                     navigator.frame(width: 250)
                     Divider()
+                    // The centre never asks for more width than it gets: a minimum that changes with
+                    // its content (a long path, a row of buttons) makes AppKit's split view loop
+                    // on its constraints and throw.
                     VStack(spacing: 0) {
-                        content.frame(maxWidth: .infinity, maxHeight: .infinity)
+                        content.frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
                         if let project { outputPanel(project) }
                     }
+                    .frame(minWidth: 320, maxWidth: .infinity)
+                    .clipped()
+                    // A plain column, not .inspector: SwiftUI's inspector, short of room, folds and
+                    // unfolds in a loop with the editor (100% CPU, then an AppKit exception).
+                    if inspectorShown {
+                        Divider()
+                        QNXInspector(uses: QNXUse.find(in: text)) { line in jumpToLine = line }
+                            .frame(width: 280)
+                            .background(.background.secondary)
+                            .transition(.move(edge: .trailing))
+                    }
                 }
-                .inspector(isPresented: inspectorShown) {
-                    QNXInspector(uses: QNXUse.find(in: text)) { line in jumpToLine = line }
-                        .inspectorColumnWidth(min: 240, ideal: 280, max: 380)
-                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { workspaceWidth = $0 }
             }
         }
         .sectionTitle("Projects", help: .projects)
@@ -242,8 +255,10 @@ struct ProjectsView: View {
         }
         .font(.callout)
         .lineLimit(1)
+        .truncationMode(.middle)
         .padding(.horizontal, 12)
-        .frame(height: 32)
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 32, maxHeight: 32)
+        .clipped()
     }
 
     // MARK: - Output
@@ -323,7 +338,7 @@ struct ProjectsView: View {
             .help("Open the project in another editor, Finder or Terminal")
         }
         ToolbarItem(placement: .primaryAction) {
-            Button("QNX in this file", systemImage: "sidebar.right") { showInspector.toggle() }
+            Button("QNX in this file", systemImage: "sidebar.right") { withAnimation(.snappy) { showInspector.toggle() } }
                 .disabled(file.map(FileNode.isSource) != true)
                 .help("Show or hide the QNX calls in this file")
         }
@@ -354,9 +369,9 @@ struct ProjectsView: View {
         .help("The QNX target this project runs on")
     }
 
-    private var inspectorShown: Binding<Bool> {
-        Binding(get: { showInspector && file.map(FileNode.isSource) == true },
-                set: { showInspector = $0 })
+    /// The QNX panel: asked for, a source file open, and room for it beside a usable editor.
+    private var inspectorShown: Bool {
+        showInspector && file.map(FileNode.isSource) == true && workspaceWidth >= 250 + 420 + 280
     }
 
     // MARK: - Opening and saving
@@ -691,6 +706,7 @@ private struct ProjectOverview: View {
             VStack(alignment: .leading, spacing: 22) {
                 header
                 if !startFiles.isEmpty {
+                    ScrollView(.horizontal) {
                     HStack(spacing: 8) {
                         Text("Start with").foregroundStyle(.secondary)
                         ForEach(startFiles, id: \.self) { url in
@@ -703,6 +719,8 @@ private struct ProjectOverview: View {
                             .buttonStyle(.bordered)
                         }
                     }
+                    }
+                    .scrollIndicators(.never)
                 }
                 Divider()
                 MarkdownText(url: project.readme)
