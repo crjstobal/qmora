@@ -6,6 +6,7 @@ import SwiftUI
 struct ProjectsView: View {
     @Environment(ProjectsModel.self) private var model
     @Environment(TargetsModel.self) private var targets
+    @Environment(DebugModel.self) private var debug
     @State private var isCreating = false
     @State private var isBrowsing = false
     @State private var confirmTrash: Project?
@@ -92,6 +93,13 @@ struct ProjectsView: View {
             startClangd()
         }
         .task { await debugLaunch() }
+        // The debugger stopped somewhere: show that file and line.
+        .onChange(of: debug.currentLocation.map { "\($0.file.path):\($0.line)" }) {
+            guard let location = debug.currentLocation, debug.projectID == model.selection,
+                  location.file.standardizedFileURL != file?.standardizedFileURL,
+                  FileManager.default.fileExists(atPath: location.file.path) else { return }
+            openLocation(location.file, line: location.line)
+        }
         .sheet(isPresented: $isBrowsing) {
             GallerySheet { isBrowsing = false }
         }
@@ -195,7 +203,10 @@ struct ProjectsView: View {
                     pathBar(project, file: file)
                     Divider()
                     CodeEditor(text: $text, file: file, jumpToLine: $jumpToLine, fontSize: editorFontSize,
-                               isEditable: !isReadOnly, session: clangd, onOpenLocation: openLocation)
+                               isEditable: !isReadOnly, session: clangd, onOpenLocation: openLocation,
+                               breakpoints: debug.breakpoints(in: file),
+                               executionLine: debug.currentLocation.flatMap { $0.file.standardizedFileURL == file.standardizedFileURL ? $0.line : nil },
+                               onToggleBreakpoint: { line in debug.toggleBreakpoint(file, line: line) })
                         // A new editor when clangd changes too: it is wired in when the editor is made.
                         .id([file.path, clangd.map { "\(ObjectIdentifier($0).hashValue)" } ?? ""])
                         .clipped()
@@ -265,25 +276,33 @@ struct ProjectsView: View {
 
     private func outputPanel(_ project: Project) -> some View {
         let runtime = model.runtime(project)
+        let debugging = debug.projectID == project.id && debug.state != .idle
         return VStack(spacing: 0) {
             if showOutput { ResizeHandle(height: $outputHeight) } else { Divider() }
             HStack(spacing: 6) {
                 Button {
                     withAnimation(.snappy) { showOutput.toggle() }
                 } label: {
-                    Label("Output", systemImage: showOutput ? "chevron.down" : "chevron.right")
+                    Label(debugging ? "Debug" : "Output", systemImage: showOutput ? "chevron.down" : "chevron.right")
                         .font(.caption.weight(.semibold))
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
-                if runtime.state != .idle {
+                if debugging {
+                    DebugStatus(model: debug)
+                } else if runtime.state != .idle {
                     ProgressView().controlSize(.mini)
                     Text(runtime.state == .building ? "Building…" : "Running…")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                if let result = runtime.lastResult, runtime.state == .idle {
+                if debugging, !debug.isActive {
+                    Button("Close", systemImage: "xmark") { debug.dismiss() }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .help("Back to the build output")
+                } else if !debugging, let result = runtime.lastResult, runtime.state == .idle {
                     Label(result.message, systemImage: result.succeeded ? "checkmark.circle.fill" : "xmark.octagon.fill")
                         .font(.caption)
                         .foregroundStyle(result.succeeded ? .green : .red)
@@ -292,8 +311,13 @@ struct ProjectsView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             if showOutput {
-                ConsoleView(lines: runtime.console, placeholder: "Build and Run show the compiler and your program's output here.")
-                    .frame(height: outputHeight)
+                if debugging {
+                    DebugPanel(model: debug) { file, line in openLocation(file, line: line) }
+                        .frame(height: max(outputHeight, 200))
+                } else {
+                    ConsoleView(lines: runtime.console, placeholder: "Build and Run show the compiler and your program's output here.")
+                        .frame(height: outputHeight)
+                }
             }
         }
     }
@@ -304,8 +328,13 @@ struct ProjectsView: View {
     private func projectToolbar(_ project: Project) -> some ToolbarContent {
         let runtime = model.runtime(project)
         ToolbarItem(placement: .primaryAction) { targetPicker(project) }
+        if debug.isActive && debug.projectID == project.id {
+            ToolbarItemGroup(placement: .primaryAction) { debugControls }
+        }
         ToolbarItemGroup(placement: .primaryAction) {
-            if runtime.state == .idle {
+            if debug.isActive && debug.projectID == project.id {
+                EmptyView()
+            } else if runtime.state == .idle {
                 Button("Build", systemImage: "hammer") {
                     if save() { model.build(project); showOutput = true }
                 }
@@ -318,6 +347,7 @@ struct ProjectsView: View {
                 .disabled(project.targetID == nil || !project.canRun)
                 .help(project.canRun ? "Build, copy to the target and run (⌘R)"
                       : "This sample builds here; run it on the hardware it was made for (see its README)")
+                debugButton(project)
             } else {
                 Button("Stop", systemImage: "stop.fill") { model.stop(project) }
                     .keyboardShortcut(".")
@@ -342,6 +372,66 @@ struct ProjectsView: View {
                 .disabled(file.map(FileNode.isSource) != true)
                 .help("Show or hide the QNX calls in this file")
         }
+    }
+
+    /// The programs of a project that can run under the debugger.
+    private func programs(_ project: Project) -> [String] {
+        let names = project.uploadList.map(\.remote).filter { !$0.contains(".") }
+        return names.isEmpty ? project.binaries : names
+    }
+
+    @ViewBuilder private func debugButton(_ project: Project) -> some View {
+        let programs = programs(project)
+        let start = { (program: String) in
+            guard save() else { return }
+            showOutput = true
+            debug.start(project, program: program, projects: model, targets: targets)
+        }
+        if programs.count > 1 {
+            Menu {
+                ForEach(programs, id: \.self) { program in Button(program) { start(program) } }
+            } label: {
+                Label("Debug", systemImage: "ladybug")
+            } primaryAction: {
+                start(programs[0])
+            }
+            .disabled(project.targetID == nil)
+            .help("Debug \(programs[0]) on the target, stopping at your breakpoints (⌥⌘R). Pick another program from the menu.")
+        } else if let program = programs.first {
+            Button("Debug", systemImage: "ladybug") { start(program) }
+                .keyboardShortcut("r", modifiers: [.command, .option])
+                .disabled(project.targetID == nil)
+                .help("Debug \(program) on the target, stopping at your breakpoints (⌥⌘R)")
+        }
+    }
+
+    @ViewBuilder private var debugControls: some View {
+        switch debug.state {
+        case .running:
+            Button("Pause", systemImage: "pause.fill") { debug.pause() }
+                .keyboardShortcut("y", modifiers: [.command, .control])
+                .help("Pause the program where it is (⌃⌘Y)")
+        default:
+            Button("Continue", systemImage: "play.fill") { debug.resume() }
+                .keyboardShortcut("y", modifiers: [.command, .control])
+                .disabled(debug.state != .paused)
+                .help("Continue to the next breakpoint (⌃⌘Y)")
+        }
+        Button("Step Over", systemImage: "arrow.turn.down.right") { debug.stepOver() }
+            .keyboardShortcut(KeyEquivalent(Character(UnicodeScalar(NSF6FunctionKey)!)), modifiers: [])
+            .disabled(debug.state != .paused)
+            .help("Run the current line, stepping over function calls (F6)")
+        Button("Step Into", systemImage: "arrow.down.to.line") { debug.stepInto() }
+            .keyboardShortcut(KeyEquivalent(Character(UnicodeScalar(NSF7FunctionKey)!)), modifiers: [])
+            .disabled(debug.state != .paused)
+            .help("Step into the function called on this line (F7)")
+        Button("Step Out", systemImage: "arrow.up.to.line") { debug.stepOut() }
+            .keyboardShortcut(KeyEquivalent(Character(UnicodeScalar(NSF8FunctionKey)!)), modifiers: [])
+            .disabled(debug.state != .paused)
+            .help("Run until the current function returns (F8)")
+        Button("Stop Debugging", systemImage: "stop.fill") { debug.stop() }
+            .keyboardShortcut(".")
+            .help("Stop the program and the debugger (⌘.)")
     }
 
     private func targetPicker(_ project: Project) -> some View {
@@ -486,6 +576,17 @@ struct ProjectsView: View {
            let line = Int(target[target.index(after: colon)...]) {
             try? await Task.sleep(for: .seconds(1))
             openLocation(Paths.sdp.appending(path: "target/qnx/usr/include/" + target[..<colon]), line: line)
+        }
+        // `-qmoraBreakpoint server.c:23 -qmoraDebug server`: a breakpoint, then Debug.
+        if let spec = defaults.string(forKey: "qmoraBreakpoint"), let colon = spec.lastIndex(of: ":"),
+           let line = Int(spec[spec.index(after: colon)...]),
+           let url = project?.files.first(where: { $0.lastPathComponent == String(spec[..<colon]) }),
+           !debug.breakpoints(in: url).contains(line) {
+            debug.toggleBreakpoint(url, line: line)
+        }
+        if let program = defaults.string(forKey: "qmoraDebug"), let project {
+            showOutput = true
+            debug.start(project, program: program, projects: model, targets: targets)
         }
         if defaults.bool(forKey: "qmoraRunProject"), let project {
             model.buildAndRun(project, targets: targets)

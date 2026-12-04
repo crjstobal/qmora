@@ -20,15 +20,24 @@ struct CodeEditor: View {
     var isEditable = true
     /// clangd for the project, when it runs.
     var session: ClangdSession?
+    /// Breakpoint lines in this file (1-based), and where the debugger is stopped in it.
+    var breakpoints: Set<Int> = []
+    var executionLine: Int?
+    var onToggleBreakpoint: (Int) -> Void = { _ in }
 
     @State private var state = SourceEditorState(cursorPositions: [CursorPosition(line: 1, column: 1)])
     @State private var jumper = EditorJumper()
     @State private var highlighter: QNXHighlighter
     @State private var bridge: ClangdBridge
+    @State private var gutter = BreakpointGutter()
     @Environment(\.colorScheme) private var colorScheme
 
     init(text: Binding<String>, file: URL, jumpToLine: Binding<Int?>, fontSize: Double = 13,
-         isEditable: Bool = true, session: ClangdSession? = nil, onOpenLocation: @escaping (URL, Int) -> Void = { _, _ in }) {
+         isEditable: Bool = true, session: ClangdSession? = nil, onOpenLocation: @escaping (URL, Int) -> Void = { _, _ in },
+         breakpoints: Set<Int> = [], executionLine: Int? = nil, onToggleBreakpoint: @escaping (Int) -> Void = { _ in }) {
+        self.breakpoints = breakpoints
+        self.executionLine = executionLine
+        self.onToggleBreakpoint = onToggleBreakpoint
         _text = text
         self.file = file
         _jumpToLine = jumpToLine
@@ -65,7 +74,7 @@ struct CodeEditor: View {
             ),
             state: $state,
             highlightProviders: [highlighter, TreeSitterClient()],
-            coordinators: usesClangd ? [jumper, bridge] : [jumper],
+            coordinators: usesClangd ? [jumper, bridge, gutter] : [jumper, gutter],
             completionDelegate: usesClangd && isEditable ? bridge : nil,
             jumpToDefinitionDelegate: usesClangd ? bridge : nil
         )
@@ -73,6 +82,15 @@ struct CodeEditor: View {
             bridge.show(issues)
         }
         .onDisappear { session?.close(file) }
+        .onChange(of: breakpoints, initial: true) { _, lines in gutter.lines = lines }
+        .onChange(of: executionLine, initial: true) { _, line in
+            gutter.executionLine = line
+            if let line {
+                jumper.onScroll = { origin in state.scrollPosition = origin }
+                jumper.select(line: line, wholeLine: false)
+            }
+        }
+        .onAppear { gutter.onToggle = onToggleBreakpoint }
         .onChange(of: jumpToLine, initial: true) { _, line in
             guard let line else { return }
             jumper.onScroll = { origin in state.scrollPosition = origin }
@@ -95,26 +113,28 @@ final class EditorJumper: @preconcurrency TextViewCoordinator {
     }
 
     /// A newly opened file is not on screen or laid out yet: try again shortly, for up to 3 s.
-    func select(line: Int, attempt: Int = 0) {
+    /// `wholeLine` selects the line (a jump from the QNX panel); without it the cursor goes to
+    /// the line's start (the debugger's current line, which has its own green band).
+    func select(line: Int, wholeLine: Bool = true, attempt: Int = 0) {
         guard let controller, controller.textView.window != nil,
               controller.textView.layoutManager.textLineForIndex(max(line - 1, 0)) != nil else {
             guard attempt < 30 else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
-                self?.select(line: line, attempt: attempt + 1)
+                self?.select(line: line, wholeLine: wholeLine, attempt: attempt + 1)
             }
             return
         }
         if attempt > 0 {
             // Give the first layout pass a moment before scrolling far down.
-            DispatchQueue.main.async { [weak self] in self?.apply(line: line) }
+            DispatchQueue.main.async { [weak self] in self?.apply(line: line, wholeLine: wholeLine) }
         } else {
-            apply(line: line)
+            apply(line: line, wholeLine: wholeLine)
         }
     }
 
-    private func apply(line: Int) {
+    private func apply(line: Int, wholeLine: Bool) {
         guard let controller, let position = controller.textView.layoutManager.textLineForIndex(max(line - 1, 0)) else { return }
-        controller.setCursorPositions([CursorPosition(range: position.range)])
+        controller.setCursorPositions([CursorPosition(range: wholeLine ? position.range : NSRange(location: position.range.location, length: 0))])
         controller.view.window?.makeFirstResponder(controller.textView)
         controller.textView.scrollToRange(position.range, center: true)
         // What SourceEditor does after it scrolls, so line numbers and colours follow.

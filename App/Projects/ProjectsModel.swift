@@ -238,16 +238,19 @@ final class ProjectsModel {
         runtime(project).task?.cancel()
     }
 
-    private func compile(_ project: Project, into runtime: ProjectRuntime) async throws {
-        try await ContainerRunner.run(into: runtime, title: project.buildScript == nil ? "make   (qcc for QNX 8.0, aarch64le)"
+    /// Builds the project in the container. `debug` rebuilds a template project without
+    /// optimisation, so every line and variable can be followed in the debugger.
+    func compile(_ project: Project, into runtime: ConsoleSink, debug: Bool = false) async throws {
+        let make = debug ? "make -B CFLAGS='-Wall -O0 -g'" : "make"
+        try await ContainerRunner.run(into: runtime, title: project.buildScript == nil ? "\(make)   (qcc for QNX 8.0, aarch64le)"
                                     : "\(project.buildScript!.split(separator: "\n").first ?? "build")   (QNX 8.0, aarch64le)", script: """
             source \(Shell.quote(Paths.sdp.path))/qnxsdp-env.sh >/dev/null
             cd \(Shell.quote(project.folder.path))
-            \(project.buildScript ?? "make")
+            \(project.buildScript ?? make)
             """)
     }
 
-    private func waitUntilReady(_ target: TargetConfig, targets: TargetsModel, console: ProjectRuntime) async throws {
+    func waitUntilReady(_ target: TargetConfig, targets: TargetsModel, console: ConsoleSink) async throws {
         let state = targets.runtime(target).state
         if state == .ready { return }
         if !state.isRunning {
@@ -265,7 +268,7 @@ final class ProjectsModel {
         }
     }
 
-    private func upload(_ project: Project, to target: TargetConfig, console: ProjectRuntime) async throws {
+    func upload(_ project: Project, to target: TargetConfig, console: ConsoleSink) async throws {
         let uploads = project.uploadList
         console.append("$ copying \(uploads.map(\.remote).joined(separator: ", ")) and run.sh to \(target.name):~/\(project.remoteFolder)", .step)
         try await ContainerRunner.stream("/usr/bin/ssh", target.sshArguments("mkdir -p \(project.remoteFolder)"),

@@ -223,6 +223,13 @@ enum HelpTopic: String, Identifiable {
             (they open read-only).
             • **Errors and warnings** are underlined and listed under the code.
 
+            **Debugging:** click a line number to set a breakpoint (click again to remove it), \
+            then **Debug** (⌥⌘R). qMora rebuilds without optimisation, starts QNX's debug agent \
+            (`pdebug`) on the target and QNX's GDB in its Linux container, joined by an SSH \
+            tunnel. At a breakpoint: Continue (⌃⌘Y), Step Over (F6), Step Into (F7), Step Out \
+            (F8), the call stack and the variables below. Pause stops the program where it is, \
+            even inside a blocking call such as MsgReceive, without cutting it short.
+
             **Save** with ⌘S. **Build** (⌘B) and **Run** (⌘R) save first. **Open in** hands the \
             folder to any editor you have installed.
             """
