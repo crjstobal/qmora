@@ -205,7 +205,7 @@ final class TargetsModel {
     func start(_ target: TargetConfig) {
         let runtime = runtime(target)
         guard !runtime.state.isBusy else { return }
-        guard let qemu = Paths.qemu else {
+        guard let qemu = Paths.emulator else {
             runtime.state = .failed("QEMU is not installed. Install it in Setup.")
             return
         }

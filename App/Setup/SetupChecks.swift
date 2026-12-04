@@ -9,7 +9,12 @@ struct Requirement: Identifiable, Sendable {
     }
 
     enum Kind: String, CaseIterable, Sendable {
-        case mac, homebrew, containerRuntime, qemu, license, sdp, target
+        case mac, homebrew, containerRuntime, qemu, license, sdp, target, acceleration
+
+        /// Optional steps improve the setup but nothing depends on them: they do not count
+        /// towards "everything is ready" and Install All leaves them alone.
+        var isOptional: Bool { self == .acceleration }
+        static var required: [Kind] { allCases.filter { !$0.isOptional } }
     }
 
     let kind: Kind
@@ -27,6 +32,7 @@ struct Requirement: Identifiable, Sendable {
         case .license: "QNX license"
         case .sdp: "QNX SDP 8.0"
         case .target: "QNX 8.0 target image"
+        case .acceleration: "Hardware acceleration"
         }
     }
 
@@ -40,6 +46,7 @@ struct Requirement: Identifiable, Sendable {
         case .license: "Downloads the QNX Software Center and activates your free QNX Everywhere license."
         case .sdp: "Compilers, headers and libraries to build for QNX (several GB)."
         case .target: "A bootable QNX 8.0 system image for QEMU."
+        case .acceleration: "Builds QEMU 11.2 with qMora's patch so targets run on the Mac's processor instead of being emulated: faster, with real-time numbers close to hardware. About ten minutes."
         }
     }
 
@@ -49,7 +56,7 @@ struct Requirement: Identifiable, Sendable {
         case .mac: nil
         case .homebrew: "Get Homebrew"
         case .license: "Activate"
-        case .target: "Build"
+        case .target, .acceleration: "Build"
         default: "Install"
         }
     }
@@ -105,6 +112,12 @@ struct Requirement: Identifiable, Sendable {
             let output = Paths.defaultTarget.appending(path: "output")
             let files = (try? fm.contentsOfDirectory(atPath: output.path)) ?? []
             return files.isEmpty ? .missing("No target yet") : .ready("Default target (aarch64le)")
+
+        case .acceleration:
+            guard let qemu = Paths.acceleratedQemu else { return .missing("Not built: targets run emulated") }
+            let result = await Shell.run(qemu, ["--version"])
+            let version = result.output.split(separator: "\n").first.map(String.init) ?? qemu
+            return .ready(Paths.usesHardwareAcceleration ? "\(version), patched for QNX" : "\(version), turned off in defaults")
         }
     }
 }

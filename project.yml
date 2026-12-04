@@ -28,6 +28,9 @@ targets:
       - path: Skill
         type: folder
         buildPhase: resources
+      - path: Patches
+        type: folder
+        buildPhase: resources
     dependencies:
       - target: qmora-mcp
         embed: true

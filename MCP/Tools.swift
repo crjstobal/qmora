@@ -311,7 +311,9 @@ struct LatencySummary {
               Missed the 1 ms deadline: \(missed) (\(String(format: "%.1f", Double(missed) * 100 / Double(count)))%).
               """
         text = ([header, summary, "Per second:"] + perSecond
-                + ["Note: the target is emulated without hardware acceleration, so absolute numbers are higher than on real hardware; compare settings with each other."])
+                + [Paths.usesHardwareAcceleration
+                   ? "Note: the target is a hardware-accelerated virtual machine (hvf); numbers are close to real hardware, but the worst case includes pauses of the virtual CPU by macOS."
+                   : "Note: the target is emulated without hardware acceleration, so absolute numbers are higher than on real hardware; compare settings with each other."])
             .joined(separator: "\n")
     }
 

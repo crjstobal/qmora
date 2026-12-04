@@ -205,6 +205,8 @@ Three traps hide in that command line:
    software emulation (TCG). That's fast enough to build and run programs, and it boots in
    seconds. Timing is another matter: the guest's timers are irregular under emulation, so
    don't benchmark timer accuracy there (step 9 measures something that holds up).
+   (QNX can run under hvf with a patched QEMU 11.2: qMora's repository has the patch and the
+   explanation in `Patches/`. It responds in 1 to 3 µs instead of about 30.)
 2. **`virt`, not `virt-4.2`.** Recent QEMU releases no longer have the versioned machine that
    older instructions use.
 3. **The raw `disk-qemu`, not `disk-qemu.vmdk`.** The `.vmdk` is a 512-byte descriptor that

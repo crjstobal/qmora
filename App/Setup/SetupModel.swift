@@ -29,9 +29,11 @@ final class SetupModel {
     private var pendingAfterCredentials: (@MainActor () -> Void)?
     private var nextLogID = 0
 
-    var readyCount: Int { requirements.filter(\.isReady).count }
+    /// Optional steps are left out of the count: setup is complete without them.
+    var requiredCount: Int { Requirement.Kind.required.count }
+    var readyCount: Int { requirements.filter { $0.isReady && !$0.kind.isOptional }.count }
     var isBusy: Bool { installing != nil || isChecking }
-    var allReady: Bool { readyCount == requirements.count }
+    var allReady: Bool { readyCount == requiredCount }
 
     func requirement(_ kind: Requirement.Kind) -> Requirement {
         requirements.first { $0.kind == kind }!
@@ -40,7 +42,7 @@ final class SetupModel {
     /// A requirement can be installed once everything before it is ready.
     func canInstall(_ kind: Requirement.Kind) -> Bool {
         guard !isBusy, !requirement(kind).isReady else { return false }
-        return requirements.prefix { $0.kind != kind }.allSatisfy(\.isReady)
+        return requirements.prefix { $0.kind != kind }.allSatisfy { $0.isReady || $0.kind.isOptional }
     }
 
     // MARK: Checking
@@ -70,7 +72,7 @@ final class SetupModel {
     }
 
     func installAll() {
-        let missing = requirements.filter { !$0.isReady }.map(\.kind)
+        let missing = requirements.filter { !$0.isReady && !$0.kind.isOptional }.map(\.kind)
         if missing.contains(where: { Requirement(kind: $0).needsCredentials }), credentials?.isComplete != true {
             askForCredentials { [weak self] in self?.installAll() }
             return

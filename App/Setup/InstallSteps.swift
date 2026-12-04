@@ -18,6 +18,7 @@ struct InstallSteps {
         case .license: try await activateLicense()
         case .sdp: try await installSDP()
         case .target: try await buildTarget()
+        case .acceleration: try await buildAcceleratedQEMU()
         }
     }
 
@@ -136,6 +137,29 @@ struct InstallSteps {
             mkqnximage --type=qemu --arch=aarch64le --hostname=default --ssh-ident=\(Shell.quote(Paths.sshKey.path + ".pub"))
             ls -la output
             """))
+    }
+
+    /// Builds QEMU 11.2 with qMora's patch (Patches/ in the app) into ~/.qmora/qemu-hvf, so
+    /// targets can run with Apple's hardware acceleration. Running targets keep the QEMU they
+    /// started with; the new one is used from the next start.
+    private func buildAcceleratedQEMU() async throws {
+        guard let brew = Paths.brew else { throw InstallError.missingTool("Homebrew") }
+        guard let script = Bundle.main.url(forResource: "build-qemu", withExtension: "sh", subdirectory: "Patches") else {
+            throw InstallError.needsManualStep("The QEMU patch is missing from this copy of qMora.")
+        }
+        let tools = await Shell.run("/usr/bin/xcode-select", ["-p"])
+        guard tools.status == 0 else {
+            throw InstallError.needsManualStep("Install Apple's command line tools first: run xcode-select --install in Terminal, then press Build again.")
+        }
+        // QEMU's own libraries come with Homebrew's qemu (an earlier step); these are build tools.
+        try await model.run(Command("brew install ninja pkgconf python", brew, ["install", "ninja", "pkgconf", "python"],
+                                    environment: ["NONINTERACTIVE": "1", "HOMEBREW_NO_ENV_HINTS": "1"]))
+        let prefix = URL(fileURLWithPath: brew).deletingLastPathComponent().path
+        let source = Paths.acceleratedQemuFile.deletingLastPathComponent().deletingLastPathComponent().appending(path: "src")
+        try await model.run(Command("Building QEMU with qMora's patch (about ten minutes)", "/bin/sh", [script.path, source.path],
+                                    environment: ["PATH": "\(prefix):/usr/bin:/bin:/usr/sbin:/sbin", "PYTHON": "\(prefix)/python3"]))
+        model.append("Removing the build folder")
+        try? FileManager.default.removeItem(at: source)
     }
 
     // MARK: Reset

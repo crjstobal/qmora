@@ -217,7 +217,7 @@ private struct TargetDetail: View {
                     .foregroundStyle(runtime.state.color)
             }
             HStack(spacing: 6) {
-                Text(verbatim: "QNX 8.0 · QEMU aarch64le (emulated)")
+                Text(verbatim: "QNX 8.0 · \(TargetConfig.machineSummary)")
                 HelpButton(.emulation)
                 Text(verbatim: "· \(target.summary)")
                 HelpButton(.targetSize)

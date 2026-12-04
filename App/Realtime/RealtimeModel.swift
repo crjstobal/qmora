@@ -260,6 +260,9 @@ final class RealtimeModel: ConsoleSink {
 
     // MARK: Phases and samples
 
+    /// Counts probes started, so output of a replaced one can be told apart.
+    private var probeGeneration = 0
+
     private func beginPhase() {
         let now = elapsed
         if !phases.isEmpty { phases[phases.count - 1].end = now }
@@ -305,10 +308,15 @@ final class RealtimeModel: ConsoleSink {
         guard let target else { return }
         probeTask?.cancel()
         let priority = priority
+        // Lines of a probe that was just replaced can still arrive: they belong to the previous
+        // setting and must not count in the new phase.
+        probeGeneration += 1
+        let generation = probeGeneration
         let command = "slay -f -Q qmora-rt >/dev/null 2>&1; exec qmora/bin/qmora-rt -p \(priority) -w 250"
         probeTask = Task {
             let failure = await runRemote(command, on: target, startMarker: "I ") { [weak self] line in
-                self?.record(line)
+                guard let self, generation == self.probeGeneration else { return }
+                self.record(line)
             }
             guard let failure, !Task.isCancelled, state == .measuring else { return }
             append(failure, .error)

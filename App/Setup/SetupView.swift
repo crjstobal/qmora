@@ -42,6 +42,12 @@ struct SetupView: View {
             if UserDefaults.standard.bool(forKey: "qmoraAutoInstall"), !model.allReady {
                 model.installAll()
             }
+            // `--args -qmoraInstallStep acceleration` runs one step, for testing.
+            if let name = UserDefaults.standard.string(forKey: "qmoraInstallStep"),
+               let kind = Requirement.Kind(rawValue: name), model.canInstall(kind) {
+                UserDefaults.standard.removeObject(forKey: "qmoraInstallStep")
+                model.install(kind)
+            }
         }
         .sheet(isPresented: $model.isAskingForCredentials) {
             CredentialsSheet(initial: model.credentials,
@@ -90,7 +96,7 @@ struct SetupView: View {
     private var macSection: some View {
         VStack(alignment: .leading, spacing: 20) {
             HomeSectionHeader(symbol: "laptopcomputer", title: "This Mac", help: .setup) {
-                Text(model.allReady ? "Everything is ready" : "\(model.readyCount) of \(model.requirements.count) ready")
+                Text(model.allReady ? "Everything is ready" : "\(model.readyCount) of \(model.requiredCount) ready")
                     .font(.callout.weight(.medium))
                     .foregroundStyle(model.allReady ? .green : .secondary)
                     .contentTransition(.numericText())
@@ -98,7 +104,7 @@ struct SetupView: View {
             Text("From a clean Mac to QNX 8.0 running in an emulator: the tools, the QNX SDK and your first target, installed in order. Each step says what it is for.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            ProgressView(value: Double(model.readyCount), total: Double(model.requirements.count))
+            ProgressView(value: Double(model.readyCount), total: Double(model.requiredCount))
                 .animation(.smooth, value: model.readyCount)
             if let failure = model.failure {
                 Label(failure, systemImage: "exclamationmark.triangle.fill")
@@ -127,7 +133,16 @@ private struct RequirementRow: View {
         HStack(alignment: .top, spacing: 16) {
             badge.frame(width: 24)
             VStack(alignment: .leading, spacing: 4) {
-                Text(requirement.title).font(.headline)
+                HStack(spacing: 8) {
+                    Text(requirement.title).font(.headline)
+                    if requirement.kind.isOptional {
+                        Text("Optional")
+                            .font(.caption.weight(.medium))
+                            .padding(.horizontal, 7).padding(.vertical, 2)
+                            .background(.quaternary, in: .capsule)
+                            .foregroundStyle(.secondary)
+                    }
+                }
                 Text(requirement.purpose).font(.callout).foregroundStyle(.secondary)
                 if isInstalling, let progress = model.downloadProgress {
                     ProgressView(value: progress)
@@ -135,7 +150,7 @@ private struct RequirementRow: View {
                 } else if let detail {
                     Text(verbatim: detail)
                         .font(.caption.monospaced())
-                        .foregroundStyle(requirement.isReady ? Color.secondary : Color.orange)
+                        .foregroundStyle(requirement.isReady || requirement.kind.isOptional ? Color.secondary : Color.orange)
                         .lineLimit(1)
                 }
             }

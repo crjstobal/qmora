@@ -51,8 +51,10 @@ each is a normal folder the user can open in any editor.
 
 ## The emulated target
 
-Targets run in QEMU without hardware acceleration on Apple silicon: correct, but slower,
-and timing numbers are higher and noisier than on a real board. Compare settings with each
-other (`measure_latency` with different priorities, with and without `load`) instead of
+Targets run in QEMU on Apple silicon. With qMora's patched QEMU (`Patches/build-qemu.sh` in
+qMora's repository) they are hardware-accelerated virtual machines and timing is close to a
+real board; with the stock QEMU from Homebrew they are emulated: correct, but slower, with
+higher and noisier timing numbers. `measure_latency` says which one is in use. Either way,
+compare settings with each other (different priorities, with and without `load`) instead of
 quoting absolute microseconds as hardware performance. There is no display, camera or GPIO
 on the emulator: samples that need them build here but run on real hardware.

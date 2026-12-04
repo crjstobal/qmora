@@ -1,5 +1,70 @@
+diff --git a/accel/hvf/hvf-accel-ops.c b/accel/hvf/hvf-accel-ops.c
+index 65db99c..3281c83 100644
+--- a/accel/hvf/hvf-accel-ops.c
++++ b/accel/hvf/hvf-accel-ops.c
+@@ -48,6 +48,10 @@
+  */
+ 
+ #include "qemu/osdep.h"
++#include <pthread/qos.h>
++#include <mach/mach.h>
++#include <mach/mach_time.h>
++#include <mach/thread_policy.h>
+ #include "qemu/guest-random.h"
+ #include "qemu/main-loop.h"
+ #include "qemu/queue.h"
+@@ -150,6 +154,41 @@ static int hvf_init_vcpu(CPUState *cpu)
+  * The HVF-specific vCPU thread function. This one should only run when the host
+  * CPU supports the VMX "unrestricted guest" feature.
+  */
++/*
++ * Scheduling of vCPU threads on macOS. At the default QoS the host scheduler may park a
++ * vCPU thread on an efficiency core or preempt it for a millisecond or more, which a
++ * real-time guest sees as latency spikes. QEMU_HVF_VCPU_SCHED selects:
++ *   "realtime" (default here)  Mach time-constraint policy, like audio threads
++ *   "qos"                      QOS_CLASS_USER_INTERACTIVE only
++ *   "default"                  leave the thread alone
++ */
++static void hvf_set_vcpu_thread_sched(void)
++{
++#if defined(__APPLE__)
++    const char *mode = getenv("QEMU_HVF_VCPU_SCHED");
++
++    if (mode && !strcmp(mode, "default")) {
++        return;
++    }
++    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
++    if (!mode || !strcmp(mode, "realtime")) {
++        mach_timebase_info_data_t tb;
++        thread_time_constraint_policy_data_t policy;
++        uint64_t ms;
++
++        mach_timebase_info(&tb);
++        ms = 1000000ULL * tb.denom / tb.numer;
++        policy.period = 0;
++        policy.computation = 5 * ms;
++        policy.constraint = 10 * ms;
++        policy.preemptible = true;
++        thread_policy_set(pthread_mach_thread_np(pthread_self()),
++                          THREAD_TIME_CONSTRAINT_POLICY, (thread_policy_t)&policy,
++                          THREAD_TIME_CONSTRAINT_POLICY_COUNT);
++    }
++#endif
++}
++
+ static void *hvf_cpu_thread_fn(void *arg)
+ {
+     CPUState *cpu = arg;
+@@ -167,6 +206,7 @@ static void *hvf_cpu_thread_fn(void *arg)
+     current_cpu = cpu;
+ 
+     hvf_init_vcpu(cpu);
++    hvf_set_vcpu_thread_sched();
+ 
+     /* signal CPU creation */
+     cpu_thread_signal_created(cpu);
 diff --git a/target/arm/hvf/hvf.c b/target/arm/hvf/hvf.c
-index 4334ff8..1d5bbbb 100644
+index 4334ff8..aae7d2f 100644
 --- a/target/arm/hvf/hvf.c
 +++ b/target/arm/hvf/hvf.c
 @@ -1120,6 +1120,100 @@ static uint64_t hvf_get_reg(CPUState *cpu, int rt)
@@ -118,7 +183,71 @@ index 4334ff8..1d5bbbb 100644
          /* Advertise the GIC system register interface */
          FIELD_DP64_IDREG(&host_isar, ID_AA64PFR0, GIC, 1);
      }
-@@ -2456,6 +2556,14 @@ static int hvf_handle_exception(CPUState *cpu, hv_vcpu_exit_exception_t *excp)
+@@ -2282,6 +2382,52 @@ static int hvf_arm_wfi_timer(CPUState *cpu, uint64_t ctl, uint64_t cval)
+     return 0;
+ }
+ 
++/*
++ * The WFI timer above runs in the main loop, whose poll() has millisecond resolution
++ * on macOS: a guest that idles between ticks of a 1 kHz timer gets each tick a
++ * millisecond or more late. When the vtimer deadline is near, sleep on the vCPU thread
++ * instead, with pselect(): its timeout has nanosecond resolution, and the kick signal
++ * (SIG_IPI, blocked on vCPU threads and unblocked only for the wait) ends it at once.
++ * The guest then runs again and takes the timer interrupt through the usual
++ * HV_EXIT_REASON_VTIMER_ACTIVATED path.
++ *
++ * Returns true if it waited (the caller must not halt the vCPU).
++ */
++#define HVF_WFI_NEAR_NS (100 * SCALE_MS)
++#define HVF_WFI_SPIN_NS (20 * SCALE_US)
++
++static bool hvf_wait_for_near_vtimer(CPUState *cpu, uint64_t ctl, uint64_t cval)
++{
++    ARMCPU *arm_cpu = ARM_CPU(cpu);
++    uint64_t now = hvf_vtimer_val_raw();
++    struct timespec ts;
++    sigset_t mask;
++    int64_t delta_ns;
++
++    if (!(ctl & TMR_CTL_ENABLE) || (ctl & TMR_CTL_IMASK) || cval <= now) {
++        return false;
++    }
++    delta_ns = muldiv64(cval - now, NANOSECONDS_PER_SECOND, arm_cpu->gt_cntfrq_hz);
++    if (delta_ns > HVF_WFI_NEAR_NS) {
++        return false;
++    }
++    if (delta_ns <= HVF_WFI_SPIN_NS) {
++        return true;
++    }
++    delta_ns -= HVF_WFI_SPIN_NS;
++    ts.tv_sec = delta_ns / NANOSECONDS_PER_SECOND;
++    ts.tv_nsec = delta_ns % NANOSECONDS_PER_SECOND;
++    pthread_sigmask(SIG_BLOCK, NULL, &mask);
++    sigdelset(&mask, SIG_IPI);
++
++    /* Interrupts are raised with the BQL held, so none can slip in before the wait. */
++    qatomic_set_mb(&cpu->thread_kicked, false);
++    bql_unlock();
++    pselect(0, NULL, NULL, NULL, &ts, &mask);
++    bql_lock();
++    return true;
++}
++
+ static int hvf_wfi(CPUState *cpu)
+ {
+     if (cpu_has_work(cpu)) {
+@@ -2308,6 +2454,10 @@ static int hvf_wfi(CPUState *cpu)
+                                 &cval);
+         assert_hvf_ok(r);
+ 
++        if (hvf_wait_for_near_vtimer(cpu, ctl, cval)) {
++            /* Slept on this thread up to the deadline, or got kicked: run the guest. */
++            return 0;
++        }
+         if (hvf_arm_wfi_timer(cpu, ctl, cval) < 0) {
+             /* vtimer already expired, don't halt */
+             return 0;
+@@ -2456,6 +2606,14 @@ static int hvf_handle_exception(CPUState *cpu, hv_vcpu_exit_exception_t *excp)
           * TODO: ISV will be 0 for SIMD or SVE accesses.
           * Inject the exception into the guest.
           */

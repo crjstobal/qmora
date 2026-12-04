@@ -33,6 +33,22 @@ enum Paths {
         Shell.locate(["/opt/homebrew/bin/qemu-system-aarch64", "/usr/local/bin/qemu-system-aarch64"])
     }
 
+    /// The QEMU that runs QNX with Apple's hardware acceleration (hvf): QEMU 11.2 with the
+    /// patch in Patches/, built by Patches/build-qemu.sh. Optional.
+    static let acceleratedQemuFile = support.appending(path: "qemu-hvf/bin/qemu-system-aarch64")
+    static var acceleratedQemu: String? {
+        FileManager.default.isExecutableFile(atPath: acceleratedQemuFile.path) ? acceleratedQemuFile.path : nil
+    }
+
+    /// Hardware acceleration is used when the patched QEMU is installed, unless turned off
+    /// (`defaults write com.servikaki.qmora useHardwareAcceleration -bool NO`).
+    static var usesHardwareAcceleration: Bool {
+        acceleratedQemu != nil && UserDefaults.standard.object(forKey: "useHardwareAcceleration") as? Bool ?? true
+    }
+
+    /// The QEMU targets start with: the accelerated one when available, else Homebrew's.
+    static var emulator: String? { usesHardwareAcceleration ? acceleratedQemu : qemu }
+
     static func ensure(_ urls: URL...) throws {
         for url in urls {
             try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)

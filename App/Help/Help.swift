@@ -34,7 +34,7 @@ enum HelpTopic: String, Identifiable {
         case .controlPriority: "The control loop's priority"
         case .cpuLoad: "Simulated AI load"
         case .threadTable: "Threads and priorities"
-        case .emulationTiming: "Numbers under emulation"
+        case .emulationTiming: "Numbers inside QEMU"
         case .experiment: "The guided experiment"
         case .code: "Reading and editing code"
         case .qnxAPIs: "QNX calls in this file"
@@ -63,6 +63,8 @@ enum HelpTopic: String, Identifiable {
             • **QNX SDP 8.0** is the kit to build QNX programs: compiler (`qcc`), headers, libraries.
             • **License**: QNX Everywhere is free for non-commercial use.
             • **Target image**: a ready-to-boot QNX 8.0 system.
+            • **Hardware acceleration** (optional): a QEMU built here with qMora's patch, so QNX \
+            runs on the Mac's processor instead of being emulated. Everything works without it.
             """
         case .targets:
             """
@@ -87,13 +89,17 @@ enum HelpTopic: String, Identifiable {
             """
         case .emulation:
             """
-            Targets run as ARM 64-bit machines emulated by QEMU, instruction by instruction. \
-            QNX boots in seconds and programs run fine, but timings are slower and noisier than \
-            on real hardware.
+            Targets are ARM 64-bit machines run by QEMU, in one of two ways:
 
-            Apple Silicon can run ARM virtual machines at native speed (Hypervisor.framework), \
-            but QNX's QEMU startup does not support the interrupt controller it offers yet. \
-            qMora will switch to it when that is solved.
+            • **Hardware-accelerated**: the target's code runs directly on your Mac's processor \
+            (Apple's Hypervisor.framework). Programs run at near native speed and timers are \
+            accurate. This needs a QEMU with qMora's patch for QNX: build it once in Home, \
+            step **Hardware acceleration**; qMora uses it from then on.
+            • **Emulated**: QEMU translates every instruction. QNX boots in seconds and programs \
+            run fine, but timings are slower and noisier than on real hardware. This is what \
+            you get with the stock QEMU from Homebrew.
+
+            The line under the target's name says which one is in use.
             """
         case .realDevices:
             """
@@ -251,8 +257,8 @@ enum HelpTopic: String, Identifiable {
             • **Average** is what you get most of the time.
             • **99% within** is the bound that 99 of every 100 responses stay under: the usual way \
             to judge a real-time system, because one rare hiccup does not move it.
-            • **Worst** is what matters for safety: the deadline must hold every time. Under \
-            emulation it also catches the odd pause of the emulator itself.
+            • **Worst** is what matters for safety: the deadline must hold every time. On a \
+            target inside QEMU it also catches the odd pause of QEMU itself.
             • A response later than **1 ms** misses its deadline: the next reading is already due.
             """
         case .controlPriority:
@@ -297,13 +303,16 @@ enum HelpTopic: String, Identifiable {
             """
         case .emulationTiming:
             """
-            Your target is an **emulated** ARM computer (QEMU without hardware acceleration), so \
-            every instruction is translated. Absolute numbers are higher and noisier than on a \
-            real board, where QNX responds in a few microseconds.
+            Your target runs inside QEMU on this Mac, so the numbers are not those of a board.
 
-            What carries over to real hardware is the **comparison**: the same program, the same \
-            load, only the priority changes. Hardware acceleration on Apple silicon is on qMora's \
-            roadmap.
+            • **Hardware-accelerated** (qMora's patched QEMU): QNX's code runs on the Mac's \
+            processor and responds in a few microseconds, close to real hardware. The worst \
+            case still includes moments when macOS itself pauses the virtual CPU.
+            • **Emulated** (stock QEMU): every instruction is translated. Absolute numbers are \
+            higher and noisier, and timers run late.
+
+            Either way, what carries over to real hardware is the **comparison**: the same \
+            program, the same load, only the priority changes.
             """
         case .experiment:
             """

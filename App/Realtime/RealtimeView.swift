@@ -341,7 +341,9 @@ struct RealtimeView: View {
     private var emulationNote: some View {
         HStack(spacing: 6) {
             Image(systemName: "info.circle")
-            Text("Emulated CPU: absolute numbers are higher than on real hardware. Compare the settings with each other.")
+            Text(Paths.usesHardwareAcceleration
+                 ? "Hardware-accelerated target: numbers are close to real hardware, except when macOS pauses the virtual CPU."
+                 : "Emulated CPU: absolute numbers are higher than on real hardware. Compare the settings with each other.")
             HelpButton(.emulationTiming)
         }
         .font(.caption)

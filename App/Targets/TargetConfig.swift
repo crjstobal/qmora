@@ -66,15 +66,28 @@ struct TargetConfig: Codable, Identifiable, Hashable, Sendable {
         try encoder.encode(self).write(to: settingsFile)
     }
 
-    /// QEMU command line. Runs the aarch64 image under emulation (TCG): Apple's hardware
-    /// acceleration (hvf) only offers a GICv3 interrupt controller, and QNX's QEMU startup
-    /// stops on it, so for now we emulate the GICv2 machine the image expects.
+    /// How the target's CPU runs. With qMora's patched QEMU (Patches/) it is a virtual machine
+    /// on Apple's Hypervisor.framework (hvf), near native speed. QEMU's own GICv3 is used
+    /// (`kernel-irqchip=off`): QNX's interrupt mask callout waits on a redistributor register
+    /// that Apple's in-kernel GIC never clears. Without the patched QEMU the CPU is emulated
+    /// (TCG) with the GICv2 machine, which stock QEMU can run but with poor timer accuracy.
+    static var machineArguments: [String] {
+        Paths.usesHardwareAcceleration
+            ? ["-accel", "hvf,kernel-irqchip=off", "-machine", "virt,gic-version=3", "-cpu", "host"]
+            : ["-machine", "virt,gic-version=2", "-cpu", "cortex-a57"]
+    }
+
+    /// Shown next to the target's name.
+    static var machineSummary: String {
+        Paths.usesHardwareAcceleration ? "QEMU aarch64le (hardware-accelerated)" : "QEMU aarch64le (emulated)"
+    }
+
+    /// QEMU command line.
     /// The disk is the raw image mkqnximage writes (`disk-qemu`), not its `.vmdk` wrapper:
     /// QEMU appends a line to that 512-byte descriptor on every boot until the line pointing
     /// at the data no longer fits, and the target stops booting after a few dozen starts.
     var qemuArguments: [String] {
-        [
-            "-machine", "virt,gic-version=2", "-cpu", "cortex-a57",
+        Self.machineArguments + [
             "-smp", "\(cpus)", "-m", "\(memoryMB)M",
             "-drive", "file=\(output.path)/disk-qemu,format=raw,if=none,id=drv0",
             "-device", "virtio-blk-device,drive=drv0",
