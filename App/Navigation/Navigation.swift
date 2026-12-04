@@ -86,6 +86,8 @@ enum WindowSheet: Identifiable {
     case newProject, samples, newTarget, editTarget(TargetConfig)
     /// Send Feedback, with the error message it was opened from, if any.
     case feedback(String?)
+    /// The first-launch welcome.
+    case welcome
     var id: String {
         switch self {
         case .newProject: "newProject"
@@ -93,6 +95,7 @@ enum WindowSheet: Identifiable {
         case .newTarget: "newTarget"
         case .editTarget(let target): "edit-\(target.id)"
         case .feedback: "feedback"
+        case .welcome: "welcome"
         }
     }
 }

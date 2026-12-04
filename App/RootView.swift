@@ -26,6 +26,10 @@ struct RootView: View {
         .onAppear {
             if projects.projects.isEmpty { projects.load() }
             if let name = UserDefaults.standard.string(forKey: "qmoraArea") { nav.open(name, projects: projects, targets: targets) }
+            // First launch (or `--args -qmoraWelcome YES`): the welcome.
+            if !UserDefaults.standard.bool(forKey: WelcomeSheet.seenKey) || UserDefaults.standard.bool(forKey: "qmoraWelcome") {
+                nav.sheet = .welcome
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .qmoraOpenArea)) { note in
             if let name = note.object as? String { nav.open(name, projects: projects, targets: targets) }
@@ -48,6 +52,9 @@ struct RootView: View {
                     if let id = targets.selection { nav.selection = .target(id) }
                     nav.sheet = nil
                 } onCancel: { nav.sheet = nil }
+            case .welcome:
+                WelcomeSheet { nav.sheet = nil }
+                    .interactiveDismissDisabled()
             case .feedback(let context):
                 FeedbackSheet(context: context) { nav.sheet = nil }
             case .editTarget(let target):

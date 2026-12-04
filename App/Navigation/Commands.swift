@@ -31,6 +31,7 @@ struct QMoraCommands: Commands {
         }
 
         CommandGroup(replacing: .help) {
+            Button("Welcome to qMora") { showMain(); nav.sheet = .welcome }
             Button("qMora Help") { openWindow(id: "help") }
                 .keyboardShortcut("?")
             Button("Search QNX Documentation…") { showMain(); nav.go(.docs) }
