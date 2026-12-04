@@ -6,13 +6,14 @@ struct Sidebar: View {
     @Environment(Navigation.self) private var nav
     @Environment(ProjectsModel.self) private var projects
     @Environment(TargetsModel.self) private var targets
+    @Environment(\.qmoraTheme) private var qmora
 
     var body: some View {
         VStack(spacing: 0) {
         List(selection: selection) {
             row(.overview)
 
-            Section {
+            Section(isExpanded: open("projects")) {
                 ForEach(projects.projects) { project in
                     ProjectSidebarRow(project: project)
                 }
@@ -38,7 +39,7 @@ struct Sidebar: View {
                 }
             }
 
-            Section {
+            Section(isExpanded: open("targets")) {
                 ForEach(targets.targets) { target in
                     TargetSidebarRow(target: target, runtime: targets.runtime(target))
                 }
@@ -51,20 +52,26 @@ struct Sidebar: View {
                 }
             }
 
-            Section("Lab") {
+            Section(isExpanded: open("lab")) {
                 row(.realtime)
                 row(.resilience)
                 row(.trace)
+            } header: {
+                header("Lab") { EmptyView() }
             }
 
-            Section("Learn") {
+            Section(isExpanded: open("learn")) {
                 row(.docs)
                 row(.ai)
+            } header: {
+                header("Learn") { EmptyView() }
             }
         }
         .listStyle(.sidebar)
+        .scrollContentBackground(qmora ? .hidden : .automatic)
         footer
         }
+        .background(qmora ? Color.qmoraSidebar.opacity(0.75) : .clear)
     }
 
     /// The List only reports changes; pages, projects, files and targets all live in one value.
@@ -76,13 +83,32 @@ struct Sidebar: View {
     }
 
     private func row(_ page: Page) -> some View {
-        Label(page.title, systemImage: page.sidebarSymbol)
-            .tag(SidebarItem.page(page))
+        Label {
+            Text(page.title)
+        } icon: {
+            Image(systemName: page.sidebarSymbol)
+                .foregroundStyle(qmora ? Palette.brand.color : Color.accentColor)
+        }
+        .tag(SidebarItem.page(page))
+    }
+
+    /// Whether a section is unfolded; folded ones are remembered between launches.
+    private func open(_ section: String) -> Binding<Bool> {
+        Binding {
+            !nav.foldedSections.contains(section)
+        } set: { isOpen in
+            withAnimation(.snappy(duration: 0.2)) {
+                if isOpen { nav.foldedSections.remove(section) } else { nav.foldedSections.insert(section) }
+            }
+        }
     }
 
     private func header<Actions: View>(_ title: String, @ViewBuilder actions: () -> Actions) -> some View {
         HStack {
             Text(title)
+                .font(.system(size: 13.5, weight: .bold))
+                .foregroundStyle(qmora ? AnyShapeStyle(Palette.brand.color.opacity(0.85)) : AnyShapeStyle(.primary.opacity(0.62)))
+                .textCase(nil)
             Spacer()
             actions()
                 .font(.system(size: 12, weight: .semibold))
@@ -137,6 +163,7 @@ struct Sidebar: View {
 /// A project, unfolding into its folders and files.
 private struct ProjectSidebarRow: View {
     @Environment(Navigation.self) private var nav
+    @Environment(\.qmoraTheme) private var qmora
     @Environment(ProjectsModel.self) private var model
     let project: Project
 
@@ -150,7 +177,7 @@ private struct ProjectSidebarRow: View {
                     Text(project.name).lineLimit(1)
                 } icon: {
                     Image(systemName: model.template(for: project)?.symbol ?? (project.isSample ? "shippingbox" : "doc.text"))
-                        .foregroundStyle(project.isSample ? Color.orange : Palette.projects.color)
+                        .foregroundStyle(qmora ? Palette.brand.color : project.isSample ? Color.orange : Palette.projects.color)
                 }
                 Spacer(minLength: 4)
                 if runtime.state != .idle {
@@ -180,6 +207,7 @@ private struct ProjectSidebarRow: View {
 
 private struct FileSidebarRows: View {
     @Environment(Navigation.self) private var nav
+    @Environment(\.qmoraTheme) private var qmora
     let nodes: [FileNode]
     let projectID: String
 
@@ -189,10 +217,14 @@ private struct FileSidebarRows: View {
                 DisclosureGroup(isExpanded: expanded(projectID + "/" + node.id)) {
                     FileSidebarRows(nodes: children, projectID: projectID)
                 } label: {
-                    Label(node.name, systemImage: "folder")
+                    Label { Text(node.name) } icon: {
+                        Image(systemName: "folder").foregroundStyle(qmora ? Palette.brand.color : Color.accentColor)
+                    }
                 }
             } else if let url = node.url {
-                Label(node.name, systemImage: FileNode.symbol(for: url))
+                Label { Text(node.name) } icon: {
+                    Image(systemName: FileNode.symbol(for: url)).foregroundStyle(qmora ? Palette.brand.color : Color.accentColor)
+                }
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .help(node.id)
@@ -214,6 +246,7 @@ private struct FileSidebarRows: View {
 
 private struct TargetSidebarRow: View {
     @Environment(Navigation.self) private var nav
+    @Environment(\.qmoraTheme) private var qmora
     @Environment(TargetsModel.self) private var model
     let target: TargetConfig
     let runtime: TargetRuntime
@@ -224,7 +257,7 @@ private struct TargetSidebarRow: View {
                 Text(target.name).lineLimit(1)
             } icon: {
                 Image(systemName: "cpu")
-                    .foregroundStyle(Palette.targets.color)
+                    .foregroundStyle(qmora ? Palette.brand.color : Palette.targets.color)
                     .overlay(alignment: .bottomTrailing) {
                         StatusDot(state: runtime.state, size: 7)
                             .offset(x: 3, y: 2)

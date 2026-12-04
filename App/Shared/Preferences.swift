@@ -8,19 +8,20 @@ enum Preferences {
     static let shareWithIPhoneKey = "shareWithIPhone" // read by TargetConfig.sharesWithPhone
 
     enum Appearance: String, CaseIterable, Identifiable {
-        case system, light, dark
+        case system, light, dark, qmora
         var id: String { rawValue }
         var title: String {
             switch self {
             case .system: "Match System"
             case .light: "Light"
             case .dark: "Dark"
+            case .qmora: "qMora"
             }
         }
         var nsAppearance: NSAppearance? {
             switch self {
             case .system: nil
-            case .light: NSAppearance(named: .aqua)
+            case .light, .qmora: NSAppearance(named: .aqua)
             case .dark: NSAppearance(named: .darkAqua)
             }
         }

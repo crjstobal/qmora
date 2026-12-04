@@ -23,6 +23,8 @@ struct ProjectsView: View {
     /// clangd for the selected project.
     @State private var clangd: ClangdSession?
     @AppStorage("projectsOutputHeight") private var outputHeight = 170.0
+    /// The QNX calls in the open file, found a moment after typing stops.
+    @State private var qnxUses: [QNXUse] = []
     /// Read here so the editor redraws when the size changes in Settings.
     @AppStorage(Preferences.editorFontSizeKey) private var editorFontSize = 13.0
 
@@ -58,7 +60,7 @@ struct ProjectsView: View {
                     // unfolds in a loop with the editor (100% CPU, then an AppKit exception).
                     if inspectorShown {
                         Divider()
-                        QNXInspector(uses: QNXUse.find(in: text)) { line in jumpToLine = line }
+                        QNXInspector(uses: qnxUses) { line in jumpToLine = line }
                             .frame(width: 280)
                             .background(.background.secondary)
                             .transition(.move(edge: .trailing))
@@ -94,6 +96,14 @@ struct ProjectsView: View {
             if let file, !FileManager.default.fileExists(atPath: file.path) { close(file) }
         }
         .task { await debugLaunch() }
+        .task(id: text) {
+            // A new file: at once. Typing: once the keys stop for a moment.
+            if !qnxUses.isEmpty { try? await Task.sleep(for: .milliseconds(400)) }
+            guard !Task.isCancelled else { return }
+            let source = text
+            let found = await Task.detached(priority: .utility) { QNXUse.find(in: source) }.value
+            if !Task.isCancelled { qnxUses = found }
+        }
         // The debugger stopped somewhere: show that file and line.
         .onChange(of: debug.currentLocation.map { "\($0.file.path):\($0.line)" }) {
             guard let location = debug.currentLocation, debug.projectID == model.selection,
@@ -682,7 +692,7 @@ private struct ProjectOverview: View {
             HStack(alignment: .center, spacing: 12) {
                 IconTile(symbol: template?.symbol ?? (project.isSample ? "shippingbox" : "doc.text"),
                          tint: project.isSample ? Palette.amber : Palette.projects, size: 46)
-                Text(project.name).font(.system(size: 26, weight: .bold, design: .rounded))
+                Text(project.name).font(.system(size: 24, weight: .semibold))
                 if project.isSample {
                     Label("QNX sample", systemImage: "shippingbox")
                         .font(.callout.weight(.medium))

@@ -3,15 +3,19 @@ import SwiftUI
 /// qMora's look: one accent colour per section, a soft glow of it at the top of each page, a
 /// page header with the section's icon on a coloured tile, and raised cards for content.
 enum Palette {
-    static let blue = Tint(0.25, 0.56, 0.98)
-    static let indigo = Tint(0.38, 0.42, 0.96)
-    static let teal = Tint(0.16, 0.70, 0.70)
-    static let coral = Tint(0.98, 0.40, 0.38)
-    static let mint = Tint(0.30, 0.78, 0.48)
-    static let violet = Tint(0.60, 0.40, 0.95)
-    static let amber = Tint(0.98, 0.66, 0.22)
-    static let orchid = Tint(0.88, 0.38, 0.78)
-    static let slate = Tint(0.50, 0.58, 0.68)
+    /// The logo's purple and leaf green, for the qMora theme.
+    static let brand = Tint(0.357, 0.165, 0.549)
+    static let leaf = Tint(0.31, 0.65, 0.33)
+
+    static let blue = Tint(0.38, 0.58, 0.90)
+    static let indigo = Tint(0.48, 0.50, 0.88)
+    static let teal = Tint(0.30, 0.66, 0.68)
+    static let coral = Tint(0.88, 0.48, 0.44)
+    static let mint = Tint(0.40, 0.72, 0.52)
+    static let violet = Tint(0.62, 0.50, 0.88)
+    static let amber = Tint(0.88, 0.66, 0.34)
+    static let orchid = Tint(0.78, 0.48, 0.74)
+    static let slate = Tint(0.54, 0.60, 0.68)
 }
 
 /// A colour that can be shifted in hue and brightness, for gradients.
@@ -36,18 +40,42 @@ struct Tint: Hashable, Sendable {
     }
 }
 
+extension EnvironmentValues {
+    /// The qMora theme: white surfaces, the logo's purple.
+    @Entry var qmoraTheme = false
+}
+
+extension Color {
+    /// The qMora theme's page background: white with a breath of lavender.
+    static let qmoraPage = Color(.sRGB, red: 0.985, green: 0.978, blue: 0.995)
+    /// The qMora theme's sidebar: a deeper lavender.
+    static let qmoraSidebar = Color(.sRGB, red: 0.945, green: 0.925, blue: 0.972)
+}
+
 /// The page background: the window colour with a faint glow of the section's colour at the top.
 struct Backdrop: View {
     let tint: Tint
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.qmoraTheme) private var qmora
 
     var body: some View {
+        if qmora {
+            ZStack {
+                Color.qmoraPage
+                RadialGradient(colors: [Palette.brand.color.opacity(0.06), .clear],
+                               center: UnitPoint(x: 0.22, y: -0.18), startRadius: 0, endRadius: 700)
+            }
+            .ignoresSafeArea()
+        } else {
+            plain
+        }
+    }
+
+    private var plain: some View {
         ZStack {
             Color(nsColor: .windowBackgroundColor)
-            RadialGradient(colors: [tint.color.opacity(scheme == .dark ? 0.20 : 0.13), .clear],
-                           center: UnitPoint(x: 0.22, y: -0.18), startRadius: 0, endRadius: 760)
-            RadialGradient(colors: [tint.shifted(hue: 0.08).opacity(scheme == .dark ? 0.10 : 0.07), .clear],
-                           center: UnitPoint(x: 0.96, y: -0.02), startRadius: 0, endRadius: 540)
+            RadialGradient(colors: [tint.color.opacity(scheme == .dark ? 0.06 : 0.04), .clear],
+                           center: UnitPoint(x: 0.22, y: -0.18), startRadius: 0, endRadius: 700)
         }
         .ignoresSafeArea()
     }
@@ -61,15 +89,25 @@ extension View {
 
     /// The card surface without padding, for views that set their own.
     func surface(_ radius: CGFloat = 12) -> some View {
-        background(.cardSurface, in: .rect(cornerRadius: radius))
-            .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(.primary.opacity(0.07)))
+        modifier(Surface(radius: radius))
     }
 
     /// A raised card in the content layer.
     func card(padding: CGFloat = 16, radius: CGFloat = 14) -> some View {
-        self.padding(padding)
-            .background(.cardSurface, in: .rect(cornerRadius: radius))
-            .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(.primary.opacity(0.07)))
+        self.padding(padding).modifier(Surface(radius: radius))
+    }
+}
+
+private struct Surface: ViewModifier {
+    let radius: CGFloat
+    @Environment(\.qmoraTheme) private var qmora
+
+    func body(content: Content) -> some View {
+        content
+            .background(qmora ? Color.white : Color.cardSurface, in: .rect(cornerRadius: radius))
+            .overlay(RoundedRectangle(cornerRadius: radius)
+                .strokeBorder(qmora ? Palette.brand.color.opacity(0.14) : Color.primary.opacity(0.07)))
+            .shadow(color: qmora ? Palette.brand.color.opacity(0.06) : .clear, radius: 6, y: 2)
     }
 }
 
@@ -84,23 +122,23 @@ extension ShapeStyle where Self == Color {
     }
 }
 
-/// The section's icon on a coloured, softly lit tile.
+/// The section's icon on a quiet tile: a wash of the section's colour, the symbol in that colour.
 struct IconTile: View {
     let symbol: String
     let tint: Tint
     var size: CGFloat = 52
+    @Environment(\.qmoraTheme) private var qmora
 
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                .fill(tint.gradient)
-                .shadow(color: tint.color.opacity(0.35), radius: size * 0.2, y: size * 0.1)
-            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                .strokeBorder(.white.opacity(0.18), lineWidth: 0.5)
+        let tint = qmora ? Palette.brand : tint
+        return ZStack {
+            RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
+                .fill(tint.color.opacity(0.14))
+            RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
+                .strokeBorder(tint.color.opacity(0.28), lineWidth: 0.75)
             Image(systemName: symbol)
-                .font(.system(size: size * 0.44, weight: .semibold))
-                .foregroundStyle(.white)
-                .shadow(color: .black.opacity(0.15), radius: 1, y: 1)
+                .font(.system(size: size * 0.42, weight: .medium))
+                .foregroundStyle(tint.color)
         }
         .frame(width: size, height: size)
     }
@@ -122,7 +160,7 @@ struct PageHeader<Accessory: View>: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(title)
-                        .font(.system(size: 26, weight: .bold, design: .rounded))
+                        .font(.system(size: 24, weight: .semibold))
                         .lineLimit(1)
                     if let help { HelpButton(help).font(.title3) }
                 }
@@ -156,7 +194,7 @@ struct SectionHeading<Trailing: View>: View {
     var body: some View {
         HStack(spacing: 8) {
             if let symbol { Image(systemName: symbol).foregroundStyle(.secondary) }
-            Text(title).font(.system(.title3, design: .rounded).weight(.semibold))
+            Text(title).font(.title3.weight(.semibold))
             if let count {
                 Text("\(count)")
                     .font(.caption.weight(.semibold).monospacedDigit())
@@ -206,4 +244,21 @@ extension View {
             .padding(.bottom, 48)
             .frame(maxWidth: .infinity)
     }
+}
+
+/// Applies the theme chosen in Settings: the qMora theme sets the purple accent and tells the
+/// views (backdrops, cards, tiles) to use its colours.
+struct ThemeModifier: ViewModifier {
+    @AppStorage(Preferences.appearanceKey) private var appearance = Preferences.Appearance.system
+
+    func body(content: Content) -> some View {
+        let qmora = appearance == .qmora
+        content
+            .environment(\.qmoraTheme, qmora)
+            .tint(qmora ? Palette.brand.color : nil)
+    }
+}
+
+extension View {
+    func qmoraThemed() -> some View { modifier(ThemeModifier()) }
 }

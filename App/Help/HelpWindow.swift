@@ -99,7 +99,7 @@ struct HelpWindow: View {
                     Text(group?.title.uppercased() ?? "")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
-                    Text(topic.title).font(.system(size: 26, weight: .bold, design: .rounded))
+                    Text(topic.title).font(.system(size: 24, weight: .semibold))
                 }
             }
             VStack(alignment: .leading, spacing: 12) {
@@ -196,7 +196,7 @@ private struct ShortcutsArticle: View {
         VStack(alignment: .leading, spacing: 24) {
             HStack(spacing: 14) {
                 IconTile(symbol: "command", tint: Palette.slate, size: 44)
-                Text("Keyboard Shortcuts").font(.system(size: 26, weight: .bold, design: .rounded))
+                Text("Keyboard Shortcuts").font(.system(size: 24, weight: .semibold))
             }
             ForEach(sections, id: \.0) { title, rows in
                 VStack(alignment: .leading, spacing: 0) {

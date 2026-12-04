@@ -78,7 +78,13 @@ struct Project: Codable, Identifiable, Hashable {
     }
 
     /// The files worth showing: sources first, then the build and run files.
+    /// Listing walks the folder on disk, and views ask for it on every redraw (each keystroke in
+    /// the editor), so the list is kept for a few seconds.
     var files: [URL] {
+        FileListCache.shared.files(for: folder) { listFiles }
+    }
+
+    private var listFiles: [URL] {
         if isSample { return sampleFiles }
         let fm = FileManager.default
         let sources = ((try? fm.contentsOfDirectory(at: folder.appending(path: "src"), includingPropertiesForKeys: nil)) ?? [])
@@ -144,4 +150,25 @@ struct ExternalEditor: Identifiable {
     static let installed: [ExternalEditor] = known.compactMap { name, bundleID in
         NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID).map { ExternalEditor(name: name, url: $0) }
     }
+}
+
+/// The last listing of each project folder, reused for a few seconds.
+final class FileListCache: @unchecked Sendable {
+    static let shared = FileListCache()
+    private let lock = NSLock()
+    private var entries: [String: (time: Date, files: [URL])] = [:]
+    private let lifetime: TimeInterval = 3
+
+    func files(for folder: URL, list: () -> [URL]) -> [URL] {
+        let key = folder.path
+        if let entry = lock.withLock({ entries[key] }), Date().timeIntervalSince(entry.time) < lifetime {
+            return entry.files
+        }
+        let files = list()
+        lock.withLock { entries[key] = (Date(), files) }
+        return files
+    }
+
+    /// After qMora adds or removes files (a new project, an import).
+    func invalidate() { lock.withLock { entries.removeAll() } }
 }

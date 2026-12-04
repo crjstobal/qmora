@@ -162,6 +162,7 @@ struct PhoneBadge: View {
                   systemImage: link.published.isEmpty ? "iphone" : "iphone.radiowaves.left.and.right")
         }
         .labelStyle(.titleAndIcon)
+        .padding(.horizontal, 8)
         .help("Watch these experiments live with qMora for iPhone")
     }
 }

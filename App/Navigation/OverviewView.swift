@@ -12,13 +12,12 @@ struct OverviewView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 34) {
-                greeting
+            VStack(alignment: .leading, spacing: 32) {
+                docsSection
                 if !targets.sdkInstalled { setupCard }
                 targetsSection
                 projectsSection
                 labSection
-                docsSection
             }
             .pageLayout(maxWidth: 1120)
         }
@@ -29,41 +28,21 @@ struct OverviewView: View {
         .task { ai.refresh() }
     }
 
-    // MARK: Greeting
+    // MARK: Status
 
-    private var greeting: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(Date.now.formatted(.dateTime.weekday(.wide).month(.wide).day()).uppercased())
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-            Text(greetingText)
-                .font(.system(size: 34, weight: .bold, design: .rounded))
-                .foregroundStyle(LinearGradient(colors: [tint.shifted(bright: 0.15), Palette.violet.color],
-                                                startPoint: .leading, endPoint: .trailing))
-            Text("QNX 8.0 on this Mac: build, run and debug on emulated targets, and watch real-time behaviour as it happens.")
-                .font(.title3)
-                .foregroundStyle(.secondary)
-            HStack(spacing: 8) {
-                let running = targets.targets.filter { targets.runtime($0).state.isRunning }.count
-                StatPill(symbol: "cpu", value: "\(running)/\(targets.targets.count)", label: "targets running",
-                         tint: running > 0 ? .green : .secondary)
-                StatPill(symbol: "hammer", value: "\(projects.projects.count)", label: "projects", tint: Palette.projects.color)
-                if case .ready(let line) = ai.docs, let pages = line.split(separator: " ").first {
-                    StatPill(symbol: "book", value: String(pages), label: "doc pages indexed", tint: Page.docs.tint.color)
-                }
-                StatPill(symbol: Paths.usesHardwareAcceleration ? "bolt.fill" : "tortoise",
-                         value: Paths.usesHardwareAcceleration ? "Hardware" : "Emulated",
-                         label: "acceleration", tint: Paths.usesHardwareAcceleration ? .yellow : .secondary)
+    /// One line: what is running, how much there is, and how targets run.
+    private var stats: some View {
+        HStack(spacing: 8) {
+            let running = targets.targets.filter { targets.runtime($0).state.isRunning }.count
+            StatPill(symbol: "cpu", value: "\(running)/\(targets.targets.count)", label: "targets running",
+                     tint: running > 0 ? .green : .secondary)
+            StatPill(symbol: "hammer", value: "\(projects.projects.count)", label: "projects")
+            if case .ready(let line) = ai.docs, let pages = line.split(separator: " ").first {
+                StatPill(symbol: "book", value: String(pages), label: "doc pages indexed")
             }
-            .padding(.top, 4)
+            StatPill(symbol: Paths.usesHardwareAcceleration ? "bolt" : "tortoise",
+                     value: Paths.usesHardwareAcceleration ? "Hardware" : "Emulated", label: "acceleration")
         }
-    }
-
-    private var greetingText: String {
-        let hour = Calendar.current.component(.hour, from: .now)
-        let part = hour < 5 ? "Good evening" : hour < 12 ? "Good morning" : hour < 20 ? "Good afternoon" : "Good evening"
-        let first = NSFullUserName().split(separator: " ").first.map(String.init) ?? ""
-        return first.isEmpty ? part : "\(part), \(first)"
     }
 
     private var setupCard: some View {
@@ -95,6 +74,9 @@ struct OverviewView: View {
                 ForEach(targets.targets) { target in
                     TargetCard(target: target, runtime: targets.runtime(target))
                 }
+                if targets.sdkInstalled {
+                    AddCard(title: "New Target", subtitle: "An emulated QNX 8.0 machine") { nav.sheet = .newTarget }
+                }
             }
         }
     }
@@ -114,6 +96,7 @@ struct OverviewView: View {
                 ForEach(projects.projects) { project in
                     ProjectCard(project: project)
                 }
+                AddCard(title: "New Project", subtitle: "From a template or a QNX sample") { nav.sheet = .newProject }
             }
         }
     }
@@ -139,18 +122,19 @@ struct OverviewView: View {
     // MARK: Docs
 
     private var docsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SectionHeading(title: "Ask the QNX docs", symbol: "book", help: .docsIndex)
-            HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("How do I restart a crashed driver?", text: $question)
+                TextField("Ask the QNX docs: how do I restart a crashed driver? MsgSend? pidin?", text: $question)
                     .textFieldStyle(.plain)
                     .onSubmit { if !question.isEmpty { nav.searchDocs(question) } }
-                Button("Search") { nav.searchDocs(question) }
+                Button("Ask") { nav.searchDocs(question) }
+                    .buttonStyle(.borderedProminent)
                     .disabled(question.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             .font(.title3)
             .card(padding: 14)
+            stats
         }
     }
 }
@@ -228,6 +212,7 @@ private struct ProjectCard: View {
 
 private struct LabCard: View {
     @Environment(Navigation.self) private var nav
+    @Environment(\.qmoraTheme) private var qmora
     let page: Page
     let question: String
     let text: String
@@ -238,7 +223,7 @@ private struct LabCard: View {
                 IconTile(symbol: page.symbol, tint: page.tint, size: 40)
                 Text(page.title.uppercased())
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(page.tint.color)
+                    .foregroundStyle(qmora ? Palette.brand.color : page.tint.color)
                 Text(question).font(.headline)
                 Text(text)
                     .font(.callout)
@@ -251,7 +236,7 @@ private struct LabCard: View {
             .background {
                 ZStack {
                     Color.clear.background(.cardSurface)
-                    LinearGradient(colors: [page.tint.color.opacity(0.16), .clear], startPoint: .top, endPoint: .bottom)
+                    LinearGradient(colors: [(qmora ? Palette.brand : page.tint).color.opacity(0.05), .clear], startPoint: .top, endPoint: .bottom)
                 }
                 .clipShape(.rect(cornerRadius: 14))
             }
@@ -259,5 +244,40 @@ private struct LabCard: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// The last card of a grid: makes a new one.
+private struct AddCard: View {
+    let title: String
+    let subtitle: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .strokeBorder(.secondary.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    Image(systemName: "plus").font(.system(size: 15, weight: .medium))
+                }
+                .frame(width: 36, height: 36)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.headline)
+                    Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(hovering ? .primary : .secondary)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .padding(12)
+            .background(hovering ? Color.primary.opacity(0.04) : .clear, in: .rect(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14)
+                .strokeBorder(.primary.opacity(0.14), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
     }
 }

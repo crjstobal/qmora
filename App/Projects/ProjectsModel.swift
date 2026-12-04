@@ -48,6 +48,7 @@ final class ProjectsModel {
     }
 
     func load() {
+        FileListCache.shared.invalidate()
         let folders = (try? FileManager.default.contentsOfDirectory(at: Paths.projects,
                                                                     includingPropertiesForKeys: nil)) ?? []
         projects = folders.compactMap { folder in

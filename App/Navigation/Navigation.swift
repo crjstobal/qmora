@@ -108,6 +108,10 @@ final class Navigation {
     var sheet: WindowSheet?
     var confirmTrashProject: Project?
     var confirmDeleteTarget: TargetConfig?
+    /// Sidebar sections the user folded (projects, targets, lab, learn).
+    var foldedSections: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "foldedSidebarSections") ?? []) {
+        didSet { UserDefaults.standard.set(Array(foldedSections), forKey: "foldedSidebarSections") }
+    }
     /// Set to scroll Setup down to the iPhone.
     var focusPhone = false
 

@@ -24,6 +24,7 @@ struct QMoraApp: App {
                 .environment(trace)
                 .environment(debug)
                 .environment(nav)
+                .qmoraThemed()
                 .frame(minWidth: 1000, minHeight: 640)
                 // No blue focus ring on whichever control happens to get keyboard focus first.
                 .focusEffectDisabled()
@@ -36,6 +37,7 @@ struct QMoraApp: App {
         Window("qMora Help", id: "help") {
             HelpWindow()
                 .environment(nav)
+                .qmoraThemed()
                 .frame(minWidth: 760, minHeight: 520)
         }
         .defaultSize(width: 900, height: 640)
