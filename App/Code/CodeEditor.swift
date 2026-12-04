@@ -1,215 +1,198 @@
 import AppKit
+import CodeEditLanguages
+@preconcurrency import CodeEditSourceEditor
+@preconcurrency import CodeEditTextView
 import SwiftUI
 
-/// A plain-text code editor: monospaced, line numbers, light syntax colouring for C, shell
-/// scripts and Makefiles, with QNX calls marked. Deliberately small: for serious editing the
-/// Code view offers "Open in" any installed editor.
-struct CodeEditor: NSViewRepresentable {
+/// The code editor: CodeEditSourceEditor (tree-sitter highlighting, line numbers, find,
+/// bracket matching, code folding), with the QNX-specific calls marked on top.
+///
+/// The text binding only flows out of the editor, so callers give each file its own editor
+/// with `.id(file)`.
+struct CodeEditor: View {
     @Binding var text: String
-    let language: Language
+    let file: URL
     /// Set to a line number to scroll there and select it; the editor sets it back to nil.
     @Binding var jumpToLine: Int?
-    /// From Preferences; passing it makes SwiftUI update the editor when it changes.
+    /// From Settings; passing it makes SwiftUI update the editor when it changes.
     var fontSize: Double = 13
 
-    enum Language {
-        case c, shell, makefile, plain
+    @State private var state = SourceEditorState(cursorPositions: [CursorPosition(line: 1, column: 1)])
+    @State private var jumper = EditorJumper()
+    @State private var highlighter: QNXHighlighter
+    @Environment(\.colorScheme) private var colorScheme
 
-        init(file: URL) {
-            switch file.pathExtension.lowercased() {
-            case "c", "h", "cpp", "hpp", "cc": self = .c
-            case "sh": self = .shell
-            default: self = file.lastPathComponent == "Makefile" ? .makefile : .plain
-            }
+    init(text: Binding<String>, file: URL, jumpToLine: Binding<Int?>, fontSize: Double = 13) {
+        _text = text
+        self.file = file
+        _jumpToLine = jumpToLine
+        self.fontSize = fontSize
+        _highlighter = State(initialValue: QNXHighlighter(kind: .init(file: file)))
+    }
+
+    private var language: CodeLanguage {
+        switch file.pathExtension.lowercased() {
+        case "c", "h": .c
+        case "cpp", "hpp", "cc", "cxx": .cpp
+        case "sh": .bash
+        case "md": .markdown
+        default: .detectLanguageFrom(url: file)
         }
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
-
-    func makeNSView(context: Context) -> NSScrollView {
-        let scrollView = NSTextView.scrollableTextView()
-        let textView = scrollView.documentView as! NSTextView
-        textView.delegate = context.coordinator
-        textView.isRichText = false
-        textView.allowsUndo = true
-        textView.isAutomaticQuoteSubstitutionEnabled = false
-        textView.isAutomaticDashSubstitutionEnabled = false
-        textView.isAutomaticTextReplacementEnabled = false
-        textView.isAutomaticSpellingCorrectionEnabled = false
-        textView.isContinuousSpellCheckingEnabled = false
-        textView.smartInsertDeleteEnabled = false
-        textView.font = Coordinator.font
-        textView.textContainerInset = NSSize(width: 6, height: 8)
-        textView.backgroundColor = .textBackgroundColor
-        // Code does not wrap: long lines scroll sideways, as in any code editor.
-        textView.isHorizontallyResizable = true
-        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        textView.textContainer?.widthTracksTextView = false
-        textView.textContainer?.containerSize = NSSize(width: CGFloat.greatestFiniteMagnitude,
-                                                       height: CGFloat.greatestFiniteMagnitude)
-        scrollView.hasHorizontalScroller = true
-        textView.string = text
-        context.coordinator.highlight(textView)
-
-        let ruler = LineNumberRuler(textView: textView)
-        scrollView.verticalRulerView = ruler
-        scrollView.hasVerticalRuler = true
-        scrollView.rulersVisible = true
-        scrollView.drawsBackground = true
-        return scrollView
-    }
-
-    func updateNSView(_ scrollView: NSScrollView, context: Context) {
-        let textView = scrollView.documentView as! NSTextView
-        context.coordinator.parent = self
-        if textView.font?.pointSize != Coordinator.fontSize {
-            textView.font = Coordinator.font
-            context.coordinator.highlight(textView)
-            scrollView.verticalRulerView?.needsDisplay = true
-        }
-        if textView.string != text {
-            textView.string = text
-            context.coordinator.highlight(textView)
-            textView.scrollToBeginningOfDocument(nil)
-            scrollView.verticalRulerView?.needsDisplay = true
-        }
-        if let line = jumpToLine {
-            context.coordinator.select(line: line, in: textView)
+    var body: some View {
+        SourceEditor(
+            $text,
+            language: language,
+            configuration: SourceEditorConfiguration(
+                appearance: .init(theme: .qMora(dark: colorScheme == .dark),
+                                  font: .monospacedSystemFont(ofSize: fontSize, weight: .regular),
+                                  lineHeightMultiple: 1.25,
+                                  wrapLines: false),
+                behavior: .init(indentOption: .spaces(count: 4)),
+                peripherals: .init(showMinimap: true)
+            ),
+            state: $state,
+            highlightProviders: [highlighter, TreeSitterClient()],
+            coordinators: [jumper]
+        )
+        .onChange(of: jumpToLine, initial: true) { _, line in
+            guard let line else { return }
+            jumper.select(line: line)
             DispatchQueue.main.async { jumpToLine = nil }
-        }
-    }
-
-    @MainActor
-    final class Coordinator: NSObject, NSTextViewDelegate {
-        var parent: CodeEditor
-
-        /// Size chosen in Preferences (13 by default).
-        static var fontSize: CGFloat {
-            let size = UserDefaults.standard.double(forKey: Preferences.editorFontSizeKey)
-            return size >= 9 ? size : 13
-        }
-        static var font: NSFont { .monospacedSystemFont(ofSize: fontSize, weight: .regular) }
-        static var boldFont: NSFont { .monospacedSystemFont(ofSize: fontSize, weight: .semibold) }
-
-        private static let cKeywords = try! NSRegularExpression(pattern: "\\b(if|else|for|while|do|return|switch|case|break|continue|default|goto|struct|union|enum|typedef|static|const|volatile|extern|sizeof|inline|void|int|char|long|short|unsigned|signed|float|double|bool|size_t|ssize_t|uint64_t|int64_t|uint32_t|int32_t|uint8_t|pid_t|NULL|true|false)\\b")
-        private static let shellKeywords = try! NSRegularExpression(pattern: "\\b(if|then|else|elif|fi|for|in|do|done|while|case|esac|echo|exit|export|local|sleep|kill|wait|cd)\\b")
-        private static let numbers = try! NSRegularExpression(pattern: "\\b(0x[0-9a-fA-F]+|[0-9]+(\\.[0-9]+)?)\\b")
-        private static let qnx = try! NSRegularExpression(pattern: "\\b(\(QNXAPI.pattern))\\b")
-        private static let preprocessor = try! NSRegularExpression(pattern: "^[ \\t]*#[ \\t]*\\w+", options: .anchorsMatchLines)
-        private static let strings = try! NSRegularExpression(pattern: "\"(\\\\.|[^\"\\\\\\n])*\"|'(\\\\.|[^'\\\\\\n])*'")
-        private static let cComments = try! NSRegularExpression(pattern: "//[^\\n]*|/\\*[\\s\\S]*?\\*/")
-        private static let hashComments = try! NSRegularExpression(pattern: "(^|[ \\t])#[^\\n]*", options: .anchorsMatchLines)
-        private static let variables = try! NSRegularExpression(pattern: "\\$\\(?\\w+\\)?|\\$\\{\\w+\\}")
-
-        init(_ parent: CodeEditor) { self.parent = parent }
-
-        func textDidChange(_ notification: Notification) {
-            guard let textView = notification.object as? NSTextView else { return }
-            parent.text = textView.string
-            highlight(textView)
-            textView.enclosingScrollView?.verticalRulerView?.needsDisplay = true
-        }
-
-        func highlight(_ textView: NSTextView) {
-            guard let storage = textView.textStorage else { return }
-            let text = storage.string
-            let all = NSRange(location: 0, length: (text as NSString).length)
-            func paint(_ regex: NSRegularExpression, _ color: NSColor, font: NSFont? = nil) {
-                for match in regex.matches(in: text, range: all) {
-                    storage.addAttribute(.foregroundColor, value: color, range: match.range)
-                    if let font { storage.addAttribute(.font, value: font, range: match.range) }
-                }
-            }
-            storage.beginEditing()
-            storage.setAttributes([.font: Self.font, .foregroundColor: NSColor.textColor], range: all)
-            switch parent.language {
-            case .c:
-                paint(Self.cKeywords, .systemPink)
-                paint(Self.numbers, .systemYellow)
-                paint(Self.qnx, .systemTeal, font: Self.boldFont)
-                paint(Self.preprocessor, .systemOrange)
-                paint(Self.strings, .systemRed)
-                paint(Self.cComments, .secondaryLabelColor)
-            case .shell, .makefile:
-                paint(Self.shellKeywords, .systemPink)
-                paint(Self.variables, .systemPurple)
-                paint(Self.strings, .systemRed)
-                paint(Self.hashComments, .secondaryLabelColor)
-            case .plain:
-                break
-            }
-            storage.endEditing()
-        }
-
-        func select(line: Int, in textView: NSTextView) {
-            let ns = textView.string as NSString
-            var location = 0
-            var current = 1
-            while current < line && location < ns.length {
-                let range = ns.lineRange(for: NSRange(location: location, length: 0))
-                location = NSMaxRange(range)
-                current += 1
-            }
-            let range = ns.lineRange(for: NSRange(location: min(location, ns.length), length: 0))
-            textView.window?.makeFirstResponder(textView)
-            textView.setSelectedRange(range)
-            textView.scrollRangeToVisible(range)
-            textView.showFindIndicator(for: range)
         }
     }
 }
 
-/// Line numbers beside the editor.
-final class LineNumberRuler: NSRulerView {
-    private weak var textView: NSTextView?
+/// Keeps the editor's controller so a line can be selected and scrolled into view.
+@MainActor
+final class EditorJumper: @preconcurrency TextViewCoordinator {
+    private weak var controller: TextViewController?
+    private var pending: Int?
 
-    init(textView: NSTextView) {
-        self.textView = textView
-        super.init(scrollView: textView.enclosingScrollView, orientation: .verticalRuler)
-        ruleThickness = 44
-        clientView = textView
-        NotificationCenter.default.addObserver(self, selector: #selector(refresh),
-                                               name: NSView.boundsDidChangeNotification,
-                                               object: textView.enclosingScrollView?.contentView)
+    func prepareCoordinator(controller: TextViewController) {
+        self.controller = controller
     }
 
-    required init(coder: NSCoder) { fatalError("init(coder:) is not used") }
+    func controllerDidAppear(controller: TextViewController) {
+        if let pending { self.pending = nil; select(line: pending) }
+    }
 
-    @objc private func refresh() { needsDisplay = true }
+    func select(line: Int) {
+        guard let controller, controller.textView.window != nil else { pending = line; return }
+        controller.setCursorPositions([CursorPosition(start: .init(line: line, column: 1),
+                                                      end: .init(line: line + 1, column: 1))],
+                                      scrollToVisible: true)
+        controller.view.window?.makeFirstResponder(controller.textView)
+    }
+}
 
-    override func drawHashMarksAndLabels(in rect: NSRect) {
-        guard let textView, let layout = textView.layoutManager, let container = textView.textContainer else { return }
-        NSColor.textBackgroundColor.setFill()
-        bounds.fill()
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular),
-            .foregroundColor: NSColor.tertiaryLabelColor,
-        ]
-        let text = textView.string as NSString
-        let visible = textView.visibleRect
-        let glyphs = layout.glyphRange(forBoundingRect: visible, in: container)
-        let firstChar = layout.characterIndexForGlyph(at: glyphs.location)
-        // Line number of the first visible character.
-        var line = 1
-        text.enumerateSubstrings(in: NSRange(location: 0, length: firstChar), options: [.byLines, .substringNotRequired]) { _, _, _, _ in
-            line += 1
+extension EditorTheme {
+    /// Close to Xcode's default themes, with QNX calls (the `attributes` slot) in bold teal.
+    /// Colours are resolved to fixed sRGB values for the given mode: the package reads their
+    /// components (the minimap checks the background's brightness), which throws on the
+    /// system's dynamic colours.
+    static func qMora(dark: Bool) -> EditorTheme {
+        let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)!
+        func fixed(_ color: NSColor) -> NSColor {
+            var result = color
+            appearance.performAsCurrentDrawingAppearance {
+                result = color.usingColorSpace(.sRGB) ?? color
+            }
+            return result
         }
-        if firstChar == 0 { line = 1 }
-        var index = firstChar
-        let inset = textView.textContainerInset.height
-        let offset = convert(NSPoint.zero, from: textView).y
-        while index <= NSMaxRange(layout.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)) && index <= text.length {
-            let lineRange = text.lineRange(for: NSRange(location: min(index, text.length), length: 0))
-            let glyph = layout.glyphIndexForCharacter(at: min(lineRange.location, max(text.length - 1, 0)))
-            var fragment = text.length == 0 ? .zero : layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
-            if text.length > 0 && lineRange.location == text.length { fragment = layout.extraLineFragmentRect }
-            let label = "\(line)" as NSString
-            let size = label.size(withAttributes: attributes)
-            let y = fragment.minY + inset + offset + (fragment.height - size.height) / 2
-            label.draw(at: NSPoint(x: ruleThickness - size.width - 8, y: y), withAttributes: attributes)
-            if NSMaxRange(lineRange) == index || lineRange.length == 0 { break }
-            index = NSMaxRange(lineRange)
-            line += 1
+        func a(_ color: NSColor, bold: Bool = false, italic: Bool = false) -> Attribute {
+            Attribute(color: fixed(color), bold: bold, italic: italic)
         }
+        return EditorTheme(
+            text: a(.textColor),
+            insertionPoint: fixed(.controlAccentColor),
+            invisibles: a(.tertiaryLabelColor),
+            background: fixed(.textBackgroundColor),
+            lineHighlight: fixed(dark ? NSColor.white.withAlphaComponent(0.05) : NSColor.black.withAlphaComponent(0.04)),
+            selection: fixed(.selectedTextBackgroundColor),
+            keywords: .init(color: dark ? NSColor(red: 0.99, green: 0.37, blue: 0.64, alpha: 1)
+                                        : NSColor(red: 0.61, green: 0.14, blue: 0.58, alpha: 1), bold: true),
+            commands: .init(color: dark ? NSColor(red: 0.40, green: 0.72, blue: 0.85, alpha: 1)
+                                        : NSColor(red: 0.20, green: 0.42, blue: 0.53, alpha: 1)),
+            types: .init(color: dark ? NSColor(red: 0.36, green: 0.85, blue: 1.0, alpha: 1)
+                                     : NSColor(red: 0.04, green: 0.31, blue: 0.47, alpha: 1)),
+            attributes: a(.systemTeal, bold: true),
+            variables: .init(color: dark ? NSColor(red: 0.40, green: 0.72, blue: 0.85, alpha: 1)
+                                         : NSColor(red: 0.20, green: 0.42, blue: 0.53, alpha: 1)),
+            values: a(.systemOrange),
+            numbers: .init(color: dark ? NSColor(red: 0.82, green: 0.75, blue: 0.50, alpha: 1)
+                                       : NSColor(red: 0.11, green: 0.0, blue: 0.81, alpha: 1)),
+            strings: .init(color: dark ? NSColor(red: 0.99, green: 0.42, blue: 0.36, alpha: 1)
+                                       : NSColor(red: 0.77, green: 0.10, blue: 0.09, alpha: 1)),
+            characters: .init(color: dark ? NSColor(red: 0.82, green: 0.75, blue: 0.50, alpha: 1)
+                                          : NSColor(red: 0.11, green: 0.0, blue: 0.81, alpha: 1)),
+            comments: .init(color: dark ? NSColor(red: 0.42, green: 0.47, blue: 0.53, alpha: 1)
+                                        : NSColor(red: 0.36, green: 0.42, blue: 0.47, alpha: 1), italic: true)
+        )
+    }
+}
+
+/// Runs before tree-sitter, so its marks win: the QNX calls in C files (as `typeAlternate`,
+/// which the C grammar never uses, painted in teal by the theme), and a whole highlighting
+/// for Makefiles, which have no tree-sitter grammar here.
+@MainActor
+final class QNXHighlighter: HighlightProviding {
+    enum Kind {
+        case c, makefile, other
+
+        init(file: URL) {
+            let name = file.lastPathComponent
+            switch file.pathExtension.lowercased() {
+            case "c", "h", "cpp", "hpp", "cc", "cxx": self = .c
+            case "mk": self = .makefile
+            default: self = name == "Makefile" || name == "makefile" || name == "GNUmakefile" ? .makefile : .other
+            }
+        }
+    }
+
+    let kind: Kind
+    init(kind: Kind) { self.kind = kind }
+
+    private static let qnx = try! NSRegularExpression(pattern: "\\b(\(QNXAPI.pattern))\\b")
+    private static let makeComments = try! NSRegularExpression(pattern: "(^|[ \\t])#[^\\n]*", options: .anchorsMatchLines)
+    private static let makeVariables = try! NSRegularExpression(pattern: "\\$\\(?[\\w@<^*]+\\)?|\\$\\{\\w+\\}")
+    private static let makeKeywords = try! NSRegularExpression(pattern: "^[ \\t]*-?(include|ifeq|ifneq|ifdef|ifndef|else|endif|define|endef|export|override)\\b", options: .anchorsMatchLines)
+    private static let makeTargets = try! NSRegularExpression(pattern: "^[\\w./%-]+(?=[ \\t]*::?(?!=))", options: .anchorsMatchLines)
+    private static let makeAssign = try! NSRegularExpression(pattern: "^[ \\t]*[A-Za-z_][\\w.]*(?=[ \\t]*[:+?]?=)", options: .anchorsMatchLines)
+
+    func setUp(textView: TextView, codeLanguage: CodeLanguage) {}
+
+    func applyEdit(textView: TextView, range: NSRange, delta: Int,
+                   completion: @escaping @MainActor (Result<IndexSet, Error>) -> Void) {
+        // Files here are small: re-mark everything.
+        completion(.success(IndexSet(integersIn: 0..<textView.length)))
+    }
+
+    func queryHighlightsFor(textView: TextView, range: NSRange,
+                            completion: @escaping @MainActor (Result<[HighlightRange], Error>) -> Void) {
+        let text = textView.string
+        let length = (text as NSString).length
+        let range = NSIntersectionRange(range, NSRange(location: 0, length: length))
+        // Earlier rules win where matches overlap.
+        var rules: [(NSRegularExpression, CaptureName)] = []
+        switch kind {
+        case .c: rules = [(Self.qnx, .typeAlternate)]
+        case .makefile:
+            rules = [(Self.makeComments, .comment), (Self.makeVariables, .variable), (Self.makeKeywords, .keyword),
+                     (Self.makeTargets, .function), (Self.makeAssign, .type)]
+        case .other: break
+        }
+        var taken = IndexSet()
+        var found: [HighlightRange] = []
+        for (regex, capture) in rules {
+            for match in regex.matches(in: text, range: range) {
+                let r = match.range
+                guard r.length > 0, !taken.intersects(integersIn: r.location..<NSMaxRange(r)) else { continue }
+                taken.insert(integersIn: r.location..<NSMaxRange(r))
+                found.append(HighlightRange(range: r, capture: capture))
+            }
+        }
+        completion(.success(found.sorted { $0.range.location < $1.range.location }))
     }
 }

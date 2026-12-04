@@ -211,13 +211,13 @@ enum HelpTopic: String, Identifiable {
             """
         case .code:
             """
-            The code of the project selected in Projects, ready to read and change.
+            The editor colours C, C++, shell scripts and Makefiles, numbers the lines, folds \
+            blocks and finds with ⌘F. Calls specific to QNX are **in bold teal** and explained \
+            on the right (hide that panel with the button in the toolbar).
 
-            • **Save** with ⌘S; **Build & Run** (⌘R) saves, builds with `qcc` and runs on the \
-            project's target. The output appears below the code.
-            • Calls specific to QNX are **highlighted in teal** and explained on the right.
-            • For autocompletion and debugging, **Open in** hands the folder to any editor you \
-            have installed. It is a normal folder: changes made there show up here.
+            • **Save** with ⌘S. **Build** (⌘B) and **Run** (⌘R) save first.
+            • Everything is a normal folder: **Open in** hands it to any editor you have \
+            installed, and changes made there show up here.
             """
         case .qnxAPIs:
             """
@@ -367,8 +367,15 @@ enum HelpTopic: String, Identifiable {
         case .projects:
             """
             A project is a folder with C source files and a Makefile, in ~/Developer/qMora. \
-            qMora builds it for QNX on your Mac and runs it on the target you pick. The folder \
-            is yours: edit it with any editor, put it in git, build it from the command line.
+            qMora builds it for QNX on your Mac and runs it on the target you pick.
+
+            • **Left:** your projects. Unfold one to see its files; click a file to edit it.
+            • **Centre:** the project's README, or the file you opened.
+            • **Right:** the QNX calls in that file, explained.
+            • **Below:** the output of the last build and run.
+
+            The folder is yours: edit it with any editor, put it in git, build it from the \
+            command line.
             """
         case .templates:
             """

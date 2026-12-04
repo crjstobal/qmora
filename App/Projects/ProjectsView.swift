@@ -1,11 +1,32 @@
 import SwiftUI
 
+/// Projects: every project, its files, the code and Build & Run in one place, as in Xcode.
+/// Left, the projects with their files; centre, the README or the open file; right, the QNX
+/// calls in that file; below, the output of the last build and run.
 struct ProjectsView: View {
     @Environment(ProjectsModel.self) private var model
     @Environment(TargetsModel.self) private var targets
     @State private var isCreating = false
     @State private var isBrowsing = false
     @State private var confirmTrash: Project?
+    @State private var expanded: Set<String> = []
+    /// Unfolded folders, as "project id/relative path/".
+    @State private var expandedFolders: Set<String> = []
+
+    // The open file. nil shows the project's README.
+    @State private var file: URL?
+    @State private var text = ""
+    @State private var savedText = ""
+    @State private var jumpToLine: Int?
+    @State private var saveError: String?
+    @State private var showInspector = true
+    @State private var showOutput = true
+    @AppStorage("projectsOutputHeight") private var outputHeight = 170.0
+    /// Read here so the editor redraws when the size changes in Settings.
+    @AppStorage(Preferences.editorFontSizeKey) private var editorFontSize = 13.0
+
+    private var project: Project? { model.projects.first { $0.id == model.selection } }
+    private var isDirty: Bool { file != nil && text != savedText }
 
     var body: some View {
         Group {
@@ -21,14 +42,31 @@ struct ProjectsView: View {
                 }
             } else {
                 HStack(spacing: 0) {
-                    sidebar
+                    navigator.frame(width: 250)
                     Divider()
-                    detail.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    VStack(spacing: 0) {
+                        content.frame(maxWidth: .infinity, maxHeight: .infinity)
+                        if let project { outputPanel(project) }
+                    }
+                }
+                .inspector(isPresented: inspectorShown) {
+                    QNXInspector(uses: QNXUse.find(in: text)) { line in jumpToLine = line }
+                        .inspectorColumnWidth(min: 240, ideal: 280, max: 380)
                 }
             }
         }
         .sectionTitle("Projects", help: .projects)
-        .onAppear { model.load() }
+        .toolbar { if let project { projectToolbar(project) } }
+        .onAppear {
+            model.load()
+            if let id = model.selection { expanded.insert(id) }
+        }
+        .onDisappear { save() }
+        .onChange(of: model.selection) { _, id in
+            // A project chosen elsewhere (created, imported): show it, close a file from another one.
+            if let id { expanded.insert(id) }
+            if let file, project?.files.contains(file) != true { close(file) }
+        }
         .task { await debugLaunch() }
         .sheet(isPresented: $isBrowsing) {
             GallerySheet { isBrowsing = false }
@@ -43,7 +81,10 @@ struct ProjectsView: View {
         .confirmationDialog("Move \(confirmTrash?.name ?? "") to the Trash?",
                             isPresented: Binding(get: { confirmTrash != nil }, set: { if !$0 { confirmTrash = nil } }),
                             presenting: confirmTrash) { project in
-            Button("Move to Trash", role: .destructive) { model.moveToTrash(project) }
+            Button("Move to Trash", role: .destructive) {
+                if let file, project.files.contains(file) { close(file) }
+                model.moveToTrash(project)
+            }
         } message: { project in
             Text("Moves \(project.folder.path) to the Trash. You can put it back from there.")
         }
@@ -52,47 +93,285 @@ struct ProjectsView: View {
         } message: {
             Text(model.message ?? "")
         }
+        .alert("Could not save", isPresented: Binding(get: { saveError != nil }, set: { if !$0 { saveError = nil } })) {
+            Button("OK") {}
+        } message: {
+            Text(saveError ?? "")
+        }
     }
 
-    private var sidebar: some View {
+    // MARK: - Navigator
+
+    private var navigator: some View {
         VStack(spacing: 0) {
-        ColumnHeader(title: model.projects.count == 1 ? "1 project" : "\(model.projects.count) projects") {
-            Button { isBrowsing = true } label: {
-                Label("QNX Samples", systemImage: "square.grid.2x2")
+            ColumnHeader(title: model.projects.count == 1 ? "1 project" : "\(model.projects.count) projects") {
+                Button { isBrowsing = true } label: {
+                    Label("QNX Samples", systemImage: "square.grid.2x2")
+                }
+                .help("Browse and import QNX's official sample apps")
+                Button { isCreating = true } label: {
+                    Image(systemName: "plus")
+                }
+                .help("New project from a template")
             }
-            .help("Browse and import QNX's official sample apps")
-            Button { isCreating = true } label: {
-                Image(systemName: "plus")
-            }
-            .help("New project from a template")
-        }
-        Divider()
-        List(selection: Binding(get: { model.selection }, set: { if let id = $0 { model.selection = id } })) {
-            ForEach(model.projects) { project in
-                ProjectRow(project: project, template: model.template(for: project),
-                           runtime: model.runtime(project))
-                    .tag(project.id)
-                    .contextMenu {
-                        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([project.folder]) }
-                        Divider()
-                        Button("Move to Trash…", role: .destructive) { confirmTrash = project }
+            Divider()
+            List(selection: navigation) {
+                ForEach(model.projects) { project in
+                    DisclosureGroup(isExpanded: Binding(
+                        get: { expanded.contains(project.id) },
+                        set: { if $0 { expanded.insert(project.id) } else { expanded.remove(project.id) } })) {
+                        FileRows(nodes: FileNode.tree(project.files, in: project), projectID: project.id,
+                                 expanded: $expandedFolders)
+                    } label: {
+                        ProjectRow(project: project, template: model.template(for: project),
+                                   runtime: model.runtime(project))
+                            .tag(NavItem.project(project.id))
+                            .contextMenu {
+                                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([project.folder]) }
+                                Divider()
+                                Button("Move to Trash…", role: .destructive) { confirmTrash = project }
+                            }
                     }
+                }
             }
+            .listStyle(.sidebar)
         }
-        }
-        .frame(width: 240)
     }
 
-    @ViewBuilder private var detail: some View {
-        if let id = model.selection, let project = model.projects.first(where: { $0.id == id }) {
-            ProjectDetail(project: project, runtime: model.runtime(project), onTrash: { confirmTrash = project })
-                .id(project.id)
+    /// The sidebar selection: a project (its README) or one of its files.
+    private var navigation: Binding<NavItem?> {
+        Binding {
+            if let file { return .file(file) }
+            return model.selection.map(NavItem.project)
+        } set: { item in
+            switch item {
+            case .project(let id):
+                guard save() else { return }
+                if let file { close(file) }
+                model.selection = id
+                expanded.insert(id)
+            case .file(let url):
+                guard let owner = model.projects.first(where: { $0.files.contains(url) }) else { return }
+                model.selection = owner.id
+                open(url)
+            case nil:
+                break
+            }
+        }
+    }
+
+    // MARK: - Centre
+
+    @ViewBuilder private var content: some View {
+        if let project {
+            if let file {
+                VStack(spacing: 0) {
+                    pathBar(project, file: file)
+                    Divider()
+                    CodeEditor(text: $text, file: file, jumpToLine: $jumpToLine, fontSize: editorFontSize)
+                        .id(file)
+                        .clipped()
+                }
+            } else {
+                ProjectOverview(project: project, template: model.template(for: project),
+                                onOpen: { url in navigation.wrappedValue = .file(url) },
+                                onTrash: { confirmTrash = project })
+                    .id(project.id)
+            }
         } else {
             ContentUnavailableView("Select a project", systemImage: "hammer")
         }
     }
 
-    /// `open qMora.app --args -qmoraArea projects -qmoraNewProject message-passing -qmoraRunProject YES`
+    private func pathBar(_ project: Project, file: URL) -> some View {
+        HStack(spacing: 6) {
+            Button {
+                navigation.wrappedValue = .project(project.id)
+            } label: {
+                Label(project.name, systemImage: model.template(for: project)?.symbol ?? "shippingbox")
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .help("Back to the project's README")
+            ForEach(Array(project.relativePath(file).split(separator: "/").enumerated()), id: \.offset) { index, part in
+                Image(systemName: "chevron.compact.right").foregroundStyle(.tertiary)
+                Text(part).fontWeight(index == project.relativePath(file).split(separator: "/").count - 1 ? .semibold : .regular)
+            }
+            if isDirty {
+                Text("Edited").font(.caption).foregroundStyle(.orange)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(.orange.opacity(0.12), in: .capsule)
+            }
+            Spacer()
+            Button("Save", systemImage: "square.and.arrow.down") { save() }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .keyboardShortcut("s")
+                .disabled(!isDirty)
+                .help("Save (⌘S). Build and Run save first.")
+            HelpButton(.code)
+        }
+        .font(.callout)
+        .lineLimit(1)
+        .padding(.horizontal, 12)
+        .frame(height: 32)
+    }
+
+    // MARK: - Output
+
+    private func outputPanel(_ project: Project) -> some View {
+        let runtime = model.runtime(project)
+        return VStack(spacing: 0) {
+            if showOutput { ResizeHandle(height: $outputHeight) } else { Divider() }
+            HStack(spacing: 6) {
+                Button {
+                    withAnimation(.snappy) { showOutput.toggle() }
+                } label: {
+                    Label("Output", systemImage: showOutput ? "chevron.down" : "chevron.right")
+                        .font(.caption.weight(.semibold))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                if runtime.state != .idle {
+                    ProgressView().controlSize(.mini)
+                    Text(runtime.state == .building ? "Building…" : "Running…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if let result = runtime.lastResult, runtime.state == .idle {
+                    Label(result.message, systemImage: result.succeeded ? "checkmark.circle.fill" : "xmark.octagon.fill")
+                        .font(.caption)
+                        .foregroundStyle(result.succeeded ? .green : .red)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            if showOutput {
+                ConsoleView(lines: runtime.console, placeholder: "Build and Run show the compiler and your program's output here.")
+                    .frame(height: outputHeight)
+            }
+        }
+    }
+
+    // MARK: - Toolbar
+
+    @ToolbarContentBuilder
+    private func projectToolbar(_ project: Project) -> some ToolbarContent {
+        let runtime = model.runtime(project)
+        ToolbarItem(placement: .primaryAction) { targetPicker(project) }
+        ToolbarItemGroup(placement: .primaryAction) {
+            if runtime.state == .idle {
+                Button("Build", systemImage: "hammer") {
+                    if save() { model.build(project); showOutput = true }
+                }
+                .keyboardShortcut("b")
+                .help("Build for QNX (⌘B)")
+                Button("Run", systemImage: "play.fill") {
+                    if save() { model.buildAndRun(project, targets: targets); showOutput = true }
+                }
+                .keyboardShortcut("r")
+                .disabled(project.targetID == nil || !project.canRun)
+                .help(project.canRun ? "Build, copy to the target and run (⌘R)"
+                      : "This sample builds here; run it on the hardware it was made for (see its README)")
+            } else {
+                Button("Stop", systemImage: "stop.fill") { model.stop(project) }
+                    .keyboardShortcut(".")
+                    .help("Stop (⌘.)")
+            }
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Menu {
+                ForEach(ExternalEditor.installed) { editor in
+                    Button(editor.name) { save(); model.open(project, in: editor) }
+                }
+                if !ExternalEditor.installed.isEmpty { Divider() }
+                Button("Finder") { NSWorkspace.shared.activateFileViewerSelecting([file ?? project.folder]) }
+                Button("Terminal") { model.openTerminal(at: project) }
+            } label: {
+                Label("Open in", systemImage: "arrow.up.forward.app")
+            }
+            .help("Open the project in another editor, Finder or Terminal")
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Button("QNX in this file", systemImage: "sidebar.right") { showInspector.toggle() }
+                .disabled(file.map(FileNode.isSource) != true)
+                .help("Show or hide the QNX calls in this file")
+        }
+    }
+
+    private func targetPicker(_ project: Project) -> some View {
+        Menu {
+            ForEach(targets.targets) { target in
+                Button {
+                    model.setTarget(project, to: target.id)
+                } label: {
+                    Text("\(target.name)  ·  \(targets.runtime(target).state.title)")
+                }
+            }
+            if targets.targets.isEmpty {
+                Text("Create a target in Targets first")
+            }
+        } label: {
+            if let target = targets.targets.first(where: { $0.id == project.targetID }) {
+                HStack(spacing: 6) {
+                    StatusDot(state: targets.runtime(target).state)
+                    Text(target.name)
+                }
+            } else {
+                Text("Choose Target")
+            }
+        }
+        .help("The QNX target this project runs on")
+    }
+
+    private var inspectorShown: Binding<Bool> {
+        Binding(get: { showInspector && file.map(FileNode.isSource) == true },
+                set: { showInspector = $0 })
+    }
+
+    // MARK: - Opening and saving
+
+    private func open(_ url: URL) {
+        guard url != file, save() else { return }
+        let contents = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+        text = contents
+        savedText = contents
+        file = url
+        // Unfold the project and the folders down to the file, so it shows as selected.
+        if let owner = model.projects.first(where: { $0.files.contains(url) }) {
+            expanded.insert(owner.id)
+            var path = ""
+            for part in owner.relativePath(url).split(separator: "/").dropLast() {
+                path += part + "/"
+                expandedFolders.insert(owner.id + "/" + path)
+            }
+        }
+    }
+
+    private func close(_ url: URL) {
+        guard file == url else { return }
+        file = nil
+        text = ""
+        savedText = ""
+    }
+
+    /// Writes the open file if it changed. Returns false if that failed, so callers can stop.
+    @discardableResult
+    private func save() -> Bool {
+        guard isDirty, let file else { return true }
+        do {
+            try text.write(to: file, atomically: true, encoding: .utf8)
+            savedText = text
+            return true
+        } catch {
+            saveError = error.localizedDescription
+            return false
+        }
+    }
+
+    /// `open qMora.app --args -qmoraArea projects -qmoraNewProject message-passing -qmoraRunProject YES`,
+    /// `-qmoraCodeFile server.c` opens that file of the selected project.
     private func debugLaunch() async {
         #if DEBUG
         let defaults = UserDefaults.standard
@@ -114,11 +393,47 @@ struct ProjectsView: View {
                 while model.importing[sample.id] != nil { try? await Task.sleep(for: .milliseconds(300)) }
             }
         }
-        if defaults.bool(forKey: "qmoraRunProject"), let id = model.selection,
-           let project = model.projects.first(where: { $0.id == id }) {
+        if let name = defaults.string(forKey: "qmoraCodeFile"),
+           let url = project?.files.first(where: { $0.lastPathComponent == name }) {
+            open(url)
+        }
+        if defaults.bool(forKey: "qmoraRunProject"), let project {
             model.buildAndRun(project, targets: targets)
         }
         #endif
+    }
+}
+
+private enum NavItem: Hashable {
+    case project(String)
+    case file(URL)
+}
+
+/// A project's folders and files in the navigator. Files are selectable; folders fold.
+private struct FileRows: View {
+    let nodes: [FileNode]
+    let projectID: String
+    @Binding var expanded: Set<String>
+
+    var body: some View {
+        ForEach(nodes) { node in
+            if let children = node.children {
+                let key = projectID + "/" + node.id
+                DisclosureGroup(isExpanded: Binding(
+                    get: { expanded.contains(key) },
+                    set: { if $0 { expanded.insert(key) } else { expanded.remove(key) } })) {
+                    FileRows(nodes: children, projectID: projectID, expanded: $expanded)
+                } label: {
+                    Label(node.name, systemImage: "folder")
+                }
+            } else if let url = node.url {
+                Label(node.name, systemImage: FileNode.symbol(for: url))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(node.id)
+                    .tag(NavItem.file(url))
+            }
+        }
     }
 }
 
@@ -134,7 +449,7 @@ private struct ProjectRow: View {
             Image(systemName: template?.symbol ?? (project.isSample ? "shippingbox" : "doc.text"))
                 .font(.title3)
                 .foregroundStyle(project.isSample ? Color.orange : Color.accentColor)
-                .frame(width: 26)
+                .frame(width: 24)
             VStack(alignment: .leading, spacing: 2) {
                 Text(project.name).font(.headline).lineLimit(2)
                 Text(runtime.state == .idle ? (template?.title ?? (project.isSample ? "QNX sample" : project.template))
@@ -143,65 +458,59 @@ private struct ProjectRow: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 3)
     }
 }
 
-// MARK: - Detail
+// MARK: - Overview
 
-private struct ProjectDetail: View {
-    @Environment(ProjectsModel.self) private var model
-    @Environment(TargetsModel.self) private var targets
+/// What the centre shows when no file is open: the project, where it lives, where to start,
+/// and its README.
+private struct ProjectOverview: View {
     let project: Project
-    let runtime: ProjectRuntime
+    let template: ProjectTemplate?
+    let onOpen: (URL) -> Void
     let onTrash: () -> Void
-    @AppStorage("projectsOutputHeight") private var outputHeight = 170.0
 
-    private var template: ProjectTemplate? { model.template(for: project) }
+    /// The files worth opening first: the C sources at the top of the project.
+    private var startFiles: [URL] {
+        let sources = project.files.filter { FileNode.isSource($0) && !$0.lastPathComponent.hasSuffix(".h") }
+        let top = sources.filter { !project.relativePath($0).contains("/") }
+        return Array((top.isEmpty ? sources : top).prefix(4))
+    }
 
     var body: some View {
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 18) {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
                 header
-                actions
-            }
-            .padding(24)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Divider()
-            HStack(spacing: 0) {
-                FileList(project: project)
-                    .frame(width: 220)
+                if !startFiles.isEmpty {
+                    HStack(spacing: 8) {
+                        Text("Start with").foregroundStyle(.secondary)
+                        ForEach(startFiles, id: \.self) { url in
+                            Button {
+                                onOpen(url)
+                            } label: {
+                                Label(project.relativePath(url), systemImage: FileNode.symbol(for: url))
+                                    .font(.callout.monospaced())
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                }
                 Divider()
-                ScrollView {
-                    MarkdownText(url: project.readme)
-                        .padding(.horizontal, 32)
-                        .padding(.vertical, 24)
-                        .frame(maxWidth: 820, alignment: .leading)
-                        .frame(maxWidth: .infinity)
-                }
-                .scrollIndicators(.never)
+                MarkdownText(url: project.readme)
             }
-            .frame(minHeight: 120, maxHeight: .infinity)
-            .edgeFade(top: false)
-            ResizeHandle(height: $outputHeight)
-            HStack(spacing: 6) {
-                Text("Output").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                Spacer()
-                if let result = runtime.lastResult, runtime.state == .idle {
-                    Label(result.message, systemImage: result.succeeded ? "checkmark.circle.fill" : "xmark.octagon.fill")
-                        .font(.caption)
-                        .foregroundStyle(result.succeeded ? .green : .red)
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            ConsoleView(lines: runtime.console, placeholder: "Build & Run shows the compiler and your program's output here.")
-                .frame(height: outputHeight)
+            .padding(.horizontal, 36)
+            .padding(.vertical, 28)
+            .frame(maxWidth: 860, alignment: .leading)
+            .frame(maxWidth: .infinity)
         }
+        .scrollIndicators(.never)
+        .edgeFade(top: false)
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text(project.name).font(.largeTitle.bold())
                 if project.isSample {
@@ -224,6 +533,16 @@ private struct ProjectDetail: View {
                         .background(Color.accentColor.opacity(0.12), in: .capsule)
                         .foregroundStyle(Color.accentColor)
                 }
+                Spacer()
+                Menu {
+                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([project.folder]) }
+                    Divider()
+                    Button("Move to Trash…", role: .destructive, action: onTrash)
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
             }
             Button {
                 NSWorkspace.shared.activateFileViewerSelecting([project.folder])
@@ -233,114 +552,6 @@ private struct ProjectDetail: View {
             }
             .buttonStyle(.link)
             .foregroundStyle(.secondary)
-        }
-    }
-
-    private var actions: some View {
-        HStack(spacing: 10) {
-            targetPicker
-            if runtime.state == .idle {
-                Button("Build", systemImage: "hammer") { model.build(project) }
-                HelpButton(.build)
-                Button("Build & Run", systemImage: "play.fill") { model.buildAndRun(project, targets: targets) }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(project.targetID == nil || !project.canRun)
-                    .help(project.canRun ? "Build, copy to the target and run" : "This sample builds here; run it on the hardware it was made for (see its README)")
-                HelpButton(.run)
-            } else {
-                ProgressView().controlSize(.small)
-                Text(runtime.state == .building ? "Building…" : "Running…").foregroundStyle(.secondary)
-                Button("Stop", systemImage: "stop.fill") { model.stop(project) }
-            }
-            Spacer()
-            Menu {
-                ForEach(ExternalEditor.installed) { editor in
-                    Button(editor.name) { model.open(project, in: editor) }
-                }
-                if !ExternalEditor.installed.isEmpty { Divider() }
-                Button("Finder") { NSWorkspace.shared.activateFileViewerSelecting([project.folder]) }
-                Button("Terminal") { model.openTerminal(at: project) }
-            } label: {
-                Label("Open in", systemImage: "arrow.up.forward.app")
-            }
-            .fixedSize()
-            HelpButton(.openIn)
-            Menu {
-                Button("Move to Trash…", role: .destructive, action: onTrash)
-            } label: {
-                Image(systemName: "ellipsis.circle")
-            }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-            .disabled(runtime.state != .idle)
-        }
-        .controlSize(.large)
-    }
-
-    private var targetPicker: some View {
-        Menu {
-            ForEach(targets.targets) { target in
-                Button {
-                    model.setTarget(project, to: target.id)
-                } label: {
-                    Text("\(target.name)  ·  \(targets.runtime(target).state.title)")
-                }
-            }
-            if targets.targets.isEmpty {
-                Text("Create a target in Targets first")
-            }
-        } label: {
-            if let target = targets.targets.first(where: { $0.id == project.targetID }) {
-                HStack(spacing: 6) {
-                    StatusDot(state: targets.runtime(target).state)
-                    Text(target.name)
-                }
-            } else {
-                Text("Choose Target")
-            }
-        }
-        .fixedSize()
-        .help("The QNX target this project runs on")
-    }
-}
-
-private struct FileList: View {
-    @Environment(ProjectsModel.self) private var model
-    let project: Project
-
-    var body: some View {
-        List {
-            Section("Files") {
-                OutlineGroup(FileNode.tree(project.files, in: project), children: \.children) { node in
-                    if let file = node.url {
-                        Button {
-                            model.selection = project.id
-                            model.fileToOpen = file
-                        } label: {
-                            Label(node.name, systemImage: symbol(for: file))
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(.rect)
-                        }
-                        .buttonStyle(.plain)
-                        .help("Open \(node.id) in Code")
-                    } else {
-                        Label(node.name, systemImage: "folder")
-                    }
-                }
-            }
-        }
-        .listStyle(.sidebar)
-    }
-
-    private func symbol(for file: URL) -> String {
-        switch file.pathExtension {
-        case "c", "cpp": "c.square"
-        case "h", "hpp": "h.square"
-        case "sh": "terminal"
-        case "md": "book"
-        default: file.lastPathComponent == "Makefile" ? "hammer" : "doc"
         }
     }
 }

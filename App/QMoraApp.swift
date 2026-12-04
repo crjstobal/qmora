@@ -38,7 +38,7 @@ struct QMoraApp: App {
     /// app owns QEMU (it shows the console and stops it on quit).
     private func handle(_ url: URL) {
         #if DEBUG
-        // qmora://open?area=code (or a tab: iphone, resilience…): switch section without a
+        // qmora://open?area=projects (or a tab: iphone, resilience…): switch section without a
         // relaunch, for screenshots. qmora://appearance re-reads the saved theme.
         if url.host == "open", let area = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first?.value {
             NotificationCenter.default.post(name: .qmoraOpenArea, object: area)

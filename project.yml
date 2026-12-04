@@ -4,6 +4,17 @@ options:
   deploymentTarget:
     macOS: "26.0"
     iOS: "26.0"
+packages:
+  # The code editor (MIT): tree-sitter highlighting, line numbers, find, bracket matching.
+  CodeEditSourceEditor:
+    url: https://github.com/CodeEditApp/CodeEditSourceEditor
+    from: 0.15.2
+  CodeEditLanguages:
+    url: https://github.com/CodeEditApp/CodeEditLanguages
+    exactVersion: 0.1.20
+  CodeEditTextView:
+    url: https://github.com/CodeEditApp/CodeEditTextView
+    exactVersion: 0.12.1
 settings:
   base:
     SWIFT_VERSION: "6.0"
@@ -32,6 +43,9 @@ targets:
         type: folder
         buildPhase: resources
     dependencies:
+      - package: CodeEditSourceEditor
+      - package: CodeEditLanguages
+      - package: CodeEditTextView
       - target: qmora-mcp
         embed: true
         codeSign: true

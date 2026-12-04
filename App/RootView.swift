@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The areas of the app, shown in the sidebar. Home and Lab hold tabs.
 enum Area: String, CaseIterable, Identifiable {
-    case home, targets, projects, code, lab
+    case home, targets, projects, lab
 
     var id: String { rawValue }
 
@@ -11,7 +11,6 @@ enum Area: String, CaseIterable, Identifiable {
         case .home: "Home"
         case .targets: "Targets"
         case .projects: "Projects"
-        case .code: "Code"
         case .lab: "Lab"
         }
     }
@@ -21,7 +20,6 @@ enum Area: String, CaseIterable, Identifiable {
         case .home: "house"
         case .targets: "cpu"
         case .projects: "hammer"
-        case .code: "chevron.left.forwardslash.chevron.right"
         case .lab: "flask"
         }
     }
@@ -56,7 +54,6 @@ struct RootView: View {
     @SceneStorage("homeTab") private var homeTab: HomeTab = .setup
     @SceneStorage("labTab") private var labTab: LabTab = .realtime
     @State private var focusPhone = false
-    @Environment(ProjectsModel.self) private var projects
 
     var body: some View {
         NavigationSplitView {
@@ -75,8 +72,6 @@ struct RootView: View {
         .onReceive(NotificationCenter.default.publisher(for: .qmoraOpenArea)) { note in
             if let name = note.object as? String { open(name) }
         }
-        // A file clicked in Projects opens in Code.
-        .onChange(of: projects.fileToOpen) { _, file in if file != nil { area = .code } }
     }
 
     private var settingsButton: some View {
@@ -106,7 +101,6 @@ struct RootView: View {
             .tabPicker($homeTab)
         case .targets: TargetsView()
         case .projects: ProjectsView()
-        case .code: CodeView()
         case .lab:
             Group {
                 switch labTab {
@@ -122,9 +116,10 @@ struct RootView: View {
     }
 
     /// `open qMora.app --args -qmoraArea targets` opens a section directly. The old section
-    /// names (setup, ai, realtime, resilience) still work and open the right tab.
+    /// names (setup, ai, realtime, resilience, code) still work and open the right tab.
     private func open(_ name: String) {
         if name == "iphone" { showPhone() }
+        if name == "code" { area = .projects } // Code is now part of Projects
         if let item = Area(rawValue: name) { area = item }
         if let tab = HomeTab(rawValue: name) { area = .home; homeTab = tab }
         if let tab = LabTab(rawValue: name) { area = .lab; labTab = tab }

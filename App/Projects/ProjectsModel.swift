@@ -31,8 +31,6 @@ final class ProjectsModel {
     private(set) var importing: [String: String] = [:]
     private(set) var projects: [Project] = []
     var selection: String?
-    /// A file the user clicked in Projects: RootView switches to Code, which opens it.
-    var fileToOpen: URL?
     var message: String?
     private var runtimes: [String: ProjectRuntime] = [:]
 
