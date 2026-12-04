@@ -65,6 +65,7 @@ struct QMoraApp: App {
             return
         }
         if url.host == "appearance" { Preferences.applyAppearance(); return }
+        if url.host == "settings" { NotificationCenter.default.post(name: .qmoraOpenSettings, object: nil); return }
         if url.host == "help" { NotificationCenter.default.post(name: .qmoraOpenHelp, object: nil); return }
         // qmora://docs?q=MsgSend: what the sidebar's search field does.
         if url.host == "docs", let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first?.value {
@@ -96,4 +97,5 @@ struct QMoraApp: App {
 extension Notification.Name {
     static let qmoraOpenArea = Notification.Name("qmoraOpenArea")
     static let qmoraOpenHelp = Notification.Name("qmoraOpenHelp")
+    static let qmoraOpenSettings = Notification.Name("qmoraOpenSettings")
 }

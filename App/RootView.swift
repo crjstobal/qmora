@@ -7,6 +7,7 @@ struct RootView: View {
     @Environment(TargetsModel.self) private var targets
     @State private var search = ""
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
     @State private var columns: NavigationSplitViewVisibility = .all
 
     var body: some View {
@@ -30,6 +31,7 @@ struct RootView: View {
             if let name = note.object as? String { nav.open(name, projects: projects, targets: targets) }
         }
         .onReceive(NotificationCenter.default.publisher(for: .qmoraOpenHelp)) { _ in openWindow(id: "help") }
+        .onReceive(NotificationCenter.default.publisher(for: .qmoraOpenSettings)) { _ in openSettings() }
         .sheet(item: $nav.sheet) { sheet in
             switch sheet {
             case .newProject:
