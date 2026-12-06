@@ -144,7 +144,7 @@ struct ResilienceView: View {
             Tile(title: "Crashes", value: "\(model.outages.count)",
                  detail: model.guarded ? "ham is watching" : "nobody is watching",
                  symbol: "bolt.fill", tint: .orange)
-            Tile(title: "Last recovery", value: model.lastRecovery?.downMS.map { "\($0) ms" } ?? "–",
+            Tile(title: "Last recovery", value: model.lastRecovery?.recoveryText ?? "–",
                  detail: model.lastRecovery.map { $0.guarded ? "restarted by ham" : "started by hand" } ?? "no crash yet",
                  symbol: "arrow.clockwise.circle.fill", tint: .accentColor)
             Tile(title: "Reads lost", value: model.lastRecovery?.failedReads.map(String.init) ?? "–",
@@ -168,7 +168,7 @@ struct ResilienceView: View {
                         .foregroundStyle(.red.opacity(0.6))
                         .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
                         .annotation(position: .top, alignment: .leading) {
-                            Text(outage.downMS.map { "back in \($0) ms" } ?? "down").font(.caption2).foregroundStyle(.red)
+                            Text(outage.recoveryText.map { "back in \($0)" } ?? "down").font(.caption2).foregroundStyle(.red)
                         }
                 }
             }
@@ -226,8 +226,8 @@ struct ResilienceView: View {
                     Image(systemName: outage.downMS == nil ? "xmark.octagon.fill" : "checkmark.circle.fill")
                         .foregroundStyle(outage.downMS == nil ? .red : .green)
                     Text(String(format: "%.1f s", outage.time)).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
-                    if let down = outage.downMS {
-                        Text("Back in **\(down) ms** as PID \(outage.newPID.map(String.init) ?? "?"), \(outage.guarded ? "restarted by ham" : "started by hand"); \(outage.failedReads ?? 0) read\(outage.failedReads == 1 ? "" : "s") failed.")
+                    if let down = outage.recoveryText {
+                        Text("Back in **\(down)** as PID \(outage.newPID.map(String.init) ?? "?"), \(outage.guarded ? "restarted by ham" : "started by hand"); \(outage.failedReads ?? 0) read\(outage.failedReads == 1 ? "" : "s") failed.")
                     } else {
                         Text(outage.guarded ? "Crashed; ham is restarting it…" : "Crashed and nobody restarts it: reads keep failing (\(outage.error)).")
                     }

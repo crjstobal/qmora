@@ -12,8 +12,15 @@ struct QMoraPhoneApp: App {
             TargetListView()
                 .environment(browser)
                 .environment(saved)
+                // English app: numbers read 0.5% and 1,024 MB, whatever the phone's region.
+                .environment(\.locale, .qmora)
         }
     }
+}
+
+extension Locale {
+    /// The one locale qMora formats numbers with.
+    static let qmora = Locale(identifier: "en_US")
 }
 
 struct TargetListView: View {

@@ -133,13 +133,13 @@ private struct LoadCard: View {
     let points: [TargetMonitor.LoadPoint]
 
     var body: some View {
-        Card(title: "CPU load", symbol: "cpu", trailing: status.averageLoad.formatted(.percent.precision(.fractionLength(0)))) {
+        Card(title: "CPU load", symbol: "cpu", trailing: status.averageLoad.formatted(.percent.precision(.fractionLength(0)).locale(.qmora))) {
             VStack(spacing: 6) {
                 ForEach(Array(status.cpuLoad.enumerated()), id: \.offset) { index, load in
                     HStack(spacing: 10) {
                         Text("CPU \(index)").font(.caption.monospaced()).foregroundStyle(.secondary).frame(width: 44, alignment: .leading)
                         ProgressView(value: min(max(load, 0), 1)).tint(load > 0.9 ? .orange : .accentColor)
-                        Text(load.formatted(.percent.precision(.fractionLength(0))))
+                        Text(load.formatted(.percent.precision(.fractionLength(0)).locale(.qmora)))
                             .font(.caption.monospacedDigit()).frame(width: 38, alignment: .trailing)
                     }
                 }
@@ -167,7 +167,7 @@ private struct RealtimeCard: View {
                 HStack {
                     Stat(title: "Average", value: probe.avg.latencyText)
                     Stat(title: "Worst", value: probe.max.latencyText)
-                    Stat(title: "Missed", value: probe.missedShare.formatted(.percent.precision(.fractionLength(0))),
+                    Stat(title: "Missed", value: probe.missedShare.formatted(.percent.precision(.fractionLength(0)).locale(.qmora)),
                          tint: probe.miss > 0 ? .red : .green)
                 }
                 Chart(points) {

@@ -47,6 +47,7 @@ struct QMoraApp: App {
 
         Settings {
             PreferencesView()
+                .qmoraThemed()
         }
     }
 
@@ -64,6 +65,9 @@ struct QMoraApp: App {
             NotificationCenter.default.post(name: .qmoraOpenArea, object: area)
             return
         }
+        #if DEBUG
+        if url.host == "scroll" { NotificationCenter.default.post(name: .qmoraScroll, object: URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first?.value); return }
+        #endif
         if url.host == "appearance" { Preferences.applyAppearance(); return }
         if url.host == "feedback" { nav.sheet = .feedback(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first?.value); return }
         if url.host == "settings" { NotificationCenter.default.post(name: .qmoraOpenSettings, object: nil); return }
@@ -99,6 +103,7 @@ struct QMoraApp: App {
 
 extension Notification.Name {
     static let qmoraOpenArea = Notification.Name("qmoraOpenArea")
+    static let qmoraScroll = Notification.Name("qmoraScroll")
     static let qmoraOpenHelp = Notification.Name("qmoraOpenHelp")
     static let qmoraOpenSettings = Notification.Name("qmoraOpenSettings")
 }

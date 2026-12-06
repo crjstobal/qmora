@@ -156,10 +156,10 @@ struct TraceView: View {
         let interrupts = trace.interrupts.reduce(0) { $0 + $1.count }
         let stats = HStack(alignment: .top, spacing: 12) {
             stat(TraceTimeline.duration(trace.duration), "recorded on \(model.targetName ?? trace.nodeName)")
-            stat(trace.eventCount.formatted(), "kernel events")
-            stat(switches.formatted(), "context switches")
-            stat(messages.formatted(), "messages and pulses")
-            stat(interrupts.formatted(), "interrupts")
+            stat(trace.eventCount.formatted(.number.locale(.qmora)), "kernel events")
+            stat(switches.formatted(.number.locale(.qmora)), "context switches")
+            stat(messages.formatted(.number.locale(.qmora)), "messages and pulses")
+            stat(interrupts.formatted(.number.locale(.qmora)), "interrupts")
         }
         let load = VStack(alignment: .leading, spacing: 4) {
                     ForEach(trace.processLoad.prefix(4), id: \.pid) { item in
@@ -215,7 +215,7 @@ struct TraceView: View {
     private func buildRows(_ trace: TraceData) -> [TimelineRow] {
         var rows = (0..<trace.cpuCount).map { cpu in
             TimelineRow(id: "cpu\(cpu)", kind: .cpu(cpu), title: "CPU \(cpu)",
-                        subtitle: trace.cpuBusyFraction(cpu).formatted(.percent.precision(.fractionLength(0))) + " busy",
+                        subtitle: trace.cpuBusyFraction(cpu).formatted(.percent.precision(.fractionLength(0)).locale(.qmora)) + " busy",
                         color: .gray)
         }
         let threads = trace.threads.values
@@ -319,7 +319,7 @@ struct TraceView: View {
             }
             HStack(alignment: .top, spacing: 12) {
                 stat(priorities.sorted().map(String.init).joined(separator: ", "), priorities.count > 1 ? "priorities (inherited or changed)" : "priority")
-                stat(runs.formatted(), "times it ran")
+                stat(runs.formatted(.number.locale(.qmora)), "times it ran")
                 stat(TraceTimeline.duration(Double(thread.runTime) / trace.cyclesPerSecond), "on a CPU")
                 stat(TraceTimeline.duration(worstWait), "longest wait for a CPU")
                 stat("\(sent) / \(received)", "messages sent / received")
@@ -329,7 +329,7 @@ struct TraceView: View {
                     HStack(spacing: 8) {
                         Text(state.title).font(.caption).frame(width: 300, alignment: .leading)
                         ProgressView(value: Double(time) / Double(total)).frame(width: 160)
-                        Text((Double(time) / Double(total)).formatted(.percent.precision(.fractionLength(1))))
+                        Text((Double(time) / Double(total)).formatted(.percent.precision(.fractionLength(1)).locale(.qmora)))
                             .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                     }
                 }

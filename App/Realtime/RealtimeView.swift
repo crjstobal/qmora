@@ -202,12 +202,12 @@ struct RealtimeView: View {
             let now = max(model.windows.last?.time ?? 0, 1)
             let start = max(0, now - 60)
             Chart {
-                ForEach(phases) { phase in
-                    if phase.load {
-                        RectangleMark(xStart: .value("Start", max(phase.start, start)),
-                                      xEnd: .value("End", phase.end ?? now))
-                            .foregroundStyle(Color.orange.opacity(0.10))
-                    }
+                // Only load phases still on screen: one that ended before `start` would give a
+                // rectangle that runs backwards, and Charts draws it over the sidebar.
+                ForEach(phases.filter { $0.load && ($0.end ?? now) > start }) { phase in
+                    RectangleMark(xStart: .value("Start", max(phase.start, start)),
+                                  xEnd: .value("End", phase.end ?? now))
+                        .foregroundStyle(Color.orange.opacity(0.10))
                 }
                 RuleMark(y: .value("Deadline", 1000.0))
                     .foregroundStyle(.red.opacity(0.6))
@@ -227,6 +227,7 @@ struct RealtimeView: View {
                 }
             }
             .chartForegroundStyleScale(["Worst": Color.red, "Average": Color.qAccent])
+            .chartPlotStyle { $0.clipped() }
             .chartXScale(domain: start...max(now, start + 10))
             .chartYScale(domain: 1...100_000, type: .log)
             .chartYAxis {
@@ -358,7 +359,7 @@ struct RealtimeView: View {
     /// Share of missed deadlines; a few misses never round down to a reassuring 0.0 %.
     static func percent(_ phase: RealtimeModel.Phase) -> String {
         if phase.missed > 0 && phase.missedFraction < 0.001 { return "<0.1%" }
-        return phase.missedFraction.formatted(.percent.precision(.fractionLength(1)))
+        return phase.missedFraction.formatted(.percent.precision(.fractionLength(1)).locale(.qmora))
     }
 
     static func axisLabel(_ us: Double) -> String {

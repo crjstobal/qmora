@@ -6,18 +6,26 @@ struct AIView: View {
     @Environment(Navigation.self) private var nav
 
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                header
+                header.id("top")
                 pieces
                 clientsCard
                 HStack(alignment: .top, spacing: 14) {
                     docsCard
                     skillCard.frame(maxWidth: 360)
                 }
-                toolsCard
+                .id("knowledge")
+                toolsCard.id("tools")
             }
             .homePage()
+        }
+        // Debug, for recordings: `qmora://scroll?to=tools` (or knowledge, top) scrolls there smoothly.
+        .onReceive(NotificationCenter.default.publisher(for: .qmoraScroll)) { note in
+            guard let anchor = note.object as? String else { return }
+            withAnimation(.easeInOut(duration: 1.2)) { proxy.scrollTo(anchor, anchor: anchor == "top" ? .top : anchor == "tools" ? UnitPoint(x: 0.5, y: 0.75) : .bottom) }
+        }
         }
         .scrollIndicators(.never)
         .edgeFade()

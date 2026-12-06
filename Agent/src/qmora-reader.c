@@ -5,6 +5,9 @@
  *   H ok=50 err=0 pid=1234 value=21.53      every 250 ms: reads that worked and failed
  *   D t_ms=8125 error=No such file or directory      the driver stopped answering
  *   U t_ms=8164 down_ms=39 failed=2 pid=1301          it answers again (maybe a new pid)
+ *   D ... error=restarted between reads / U ... max=1   the driver died and came back (new pid)
+ *                                                      between two reads: no read failed, and
+ *                                                      down_ms is an upper bound (the gap between reads)
  *
  * Usage: qmora-reader [-i interval_ms]
  */
@@ -53,7 +56,7 @@ int main(int argc, char **argv) {
     }
     if (interval_ms < 1) interval_ms = 1;
 
-    double start = now_ms(), last_report = start, down_since = 0;
+    double start = now_ms(), last_report = start, down_since = 0, last_ok = 0;
     int ok = 0, failed = 0, failed_while_down = 0, pid = 0;
     double value = 0;
     int down = 0, outages = 0;
@@ -66,6 +69,15 @@ int main(int argc, char **argv) {
         double t = now_ms();
         if (error == 0) {
             ok++;
+            if (!down && pid != 0 && sensor_pid != pid) {
+                /* A new driver process answered without any read failing: ham restarted it
+                   faster than our read interval. Still an outage, just a short one. */
+                outages++;
+                printf("D t_ms=%.0f error=restarted between reads\n", last_ok - start);
+                printf("U t_ms=%.0f down_ms=%.0f failed=0 pid=%d max=1\n", t - start, t - last_ok, sensor_pid);
+                last_down_ms = t - last_ok;
+            }
+            last_ok = t;
             if (down) {
                 printf("U t_ms=%.0f down_ms=%.0f failed=%d pid=%d\n", t - start, t - down_since, failed_while_down, sensor_pid);
                 last_down_ms = t - down_since;

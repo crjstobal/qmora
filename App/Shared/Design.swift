@@ -256,8 +256,15 @@ struct ThemeModifier: ViewModifier {
         let qmora = appearance == .qmora
         content
             .environment(\.qmoraTheme, qmora)
+            // qMora is an English app: numbers read 3,276 ms and 0.5%, whatever the Mac's region.
+            .environment(\.locale, .qmora)
             .tint(qmora ? Palette.brand.color : nil)
     }
+}
+
+extension Locale {
+    /// The one locale qMora formats numbers with, so a Spanish Mac doesn't show "3.276 ms" for 3.3 s.
+    static let qmora = Locale(identifier: "en_US")
 }
 
 extension View {

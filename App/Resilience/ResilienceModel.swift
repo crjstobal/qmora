@@ -26,6 +26,12 @@ final class ResilienceModel: ConsoleSink {
         var downMS: Int?
         var failedReads: Int?
         var newPID: Int?
+        /// ham brought the driver back between two reads: no read failed, and downMS is only
+        /// the gap between those reads, an upper bound.
+        var downIsUpperBound = false
+
+        /// "21 ms", or "under 21 ms" when the outage fell between two reads.
+        var recoveryText: String? { downMS.map { downIsUpperBound ? "under \($0) ms" : "\($0) ms" } }
     }
 
     /// A system process watched to show it kept running.
@@ -214,7 +220,9 @@ final class ResilienceModel: ConsoleSink {
             driverUp = false
             let error = line.components(separatedBy: "error=").last ?? "?"
             outages.append(Outage(id: outages.count, time: elapsed, error: error, guarded: guarded))
-            append("Driver down: reads fail with \"\(error)\"", .error)
+            append(error == "restarted between reads"
+                   ? "Driver crashed: a new process answered before any read failed"
+                   : "Driver down: reads fail with \"\(error)\"", .error)
         case "U":
             driverUp = true
             let down = Int(fields["down_ms"] ?? ""), failed = Int(fields["failed"] ?? ""), pid = Int(fields["pid"] ?? "")
@@ -223,8 +231,9 @@ final class ResilienceModel: ConsoleSink {
                 outages[outages.count - 1].downMS = down
                 outages[outages.count - 1].failedReads = failed
                 outages[outages.count - 1].newPID = pid
+                outages[outages.count - 1].downIsUpperBound = fields["max"] == "1"
             }
-            append("Driver back after \(down ?? 0) ms as PID \(pid ?? 0)\(outages.last?.guarded == true ? ", restarted by ham" : "")", .step)
+            append("Driver back after \(fields["max"] == "1" ? "under " : "")\(down ?? 0) ms as PID \(pid ?? 0)\(outages.last?.guarded == true ? ", restarted by ham" : "")", .step)
         default:
             break
         }
